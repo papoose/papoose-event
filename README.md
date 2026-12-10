@@ -8,6 +8,6 @@ Events are published under a topic, together with a number of event properties. 
 
 ### More Resources ###
 
-*  Discuss Papoose at [http://groups.google.com/group/papoose-r4](http://groups.google.com/group/papoose-r4)
-*  Learn even more at [http://www.papoose-r4.org](http://www.papoose-r4.org)
-*  Check out code at [http://github.com/papoose/papoose-event](http://github.com/papoose/papoose-event)
+*  Discuss Papoose at [https://groups.google.com/g/papoose-r4](https://groups.google.com/g/papoose-r4)
+*  Learn even more at [https://www.papoose-r4.org](https://www.papoose-r4.org)
+*  Check out code at [https://github.com/papoose/papoose-event](https://github.com/papoose/papoose-event)
