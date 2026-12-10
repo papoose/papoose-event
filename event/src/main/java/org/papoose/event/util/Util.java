@@ -35,7 +35,7 @@ public class Util
             if (property instanceof TimeUnit) return (TimeUnit) property;
             if (property != null) return TimeUnit.valueOf(property.toString());
         }
-        catch (Exception ignore)
+        catch (IllegalArgumentException ignore)
         {
         }
 
@@ -44,15 +44,9 @@ public class Util
 
     public static boolean parseBoolean(Object property, boolean defaultValue)
     {
-        try
-        {
-            if (property instanceof String) return Boolean.valueOf((String) property);
-            if (property instanceof Boolean) return (Boolean) property;
-            if (property != null) return Boolean.valueOf(property.toString());
-        }
-        catch (Exception ignore)
-        {
-        }
+        if (property instanceof String) return Boolean.valueOf((String) property);
+        if (property instanceof Boolean) return (Boolean) property;
+        if (property != null) return Boolean.valueOf(property.toString());
 
         return defaultValue;
     }
