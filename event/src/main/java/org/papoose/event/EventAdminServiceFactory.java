@@ -53,8 +53,10 @@ public class EventAdminServiceFactory implements ServiceFactory
     {
         public boolean match(ServiceReference serviceReference) { return true; }
 
+        @SuppressWarnings("rawtypes")
         public boolean match(Dictionary dictionary) { return true; }
 
+        @SuppressWarnings("rawtypes")
         public boolean matchCase(Dictionary dictionary) { return true; }
     };
     private final FrameworkEventMapper frameworkEventMapper = new FrameworkEventMapper(this);
@@ -526,7 +528,7 @@ public class EventAdminServiceFactory implements ServiceFactory
 
         public void run()
         {
-            ScheduledFuture future = null;
+            ScheduledFuture<?> future = null;
             try
             {
                 future = scheduledExecutor.schedule(new Runnable()

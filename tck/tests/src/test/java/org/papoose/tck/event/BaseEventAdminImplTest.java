@@ -17,8 +17,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static junit.framework.Assert.assertEquals;
-import static junit.framework.Assert.assertNull;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import org.junit.After;
 import org.junit.Assert;
 import static org.junit.Assert.assertNotNull;
@@ -50,7 +50,7 @@ public abstract class BaseEventAdminImplTest
     @Inject
     protected BundleContext bundleContext;
     private ExecutorService hammer;
-    protected ServiceReference shareReference;
+    protected ServiceReference<Share> shareReference;
     protected Share share;
 
     /**
@@ -72,8 +72,8 @@ public abstract class BaseEventAdminImplTest
     {
         assertNotNull(bundleContext);
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         Dictionary<String, Object> properties = new Hashtable<String, Object>();
@@ -82,7 +82,7 @@ public abstract class BaseEventAdminImplTest
         final CountDownLatch first = new CountDownLatch(1);
         final CountDownLatch second = new CountDownLatch(5);
         final AtomicInteger count = new AtomicInteger();
-        ServiceRegistration sr = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
+        ServiceRegistration<?> sr = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
         {
             public void handleEvent(Event event)
             {
@@ -131,8 +131,8 @@ public abstract class BaseEventAdminImplTest
     {
         assertNotNull(bundleContext);
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         Dictionary<String, Object> properties = new Hashtable<String, Object>();
@@ -141,7 +141,7 @@ public abstract class BaseEventAdminImplTest
         final CountDownLatch first = new CountDownLatch(1);
         final CountDownLatch second = new CountDownLatch(3);
         final AtomicInteger count = new AtomicInteger();
-        ServiceRegistration sr = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
+        ServiceRegistration<?> sr = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
         {
             public void handleEvent(Event event)
             {
@@ -190,8 +190,8 @@ public abstract class BaseEventAdminImplTest
     {
         assertNotNull(bundleContext);
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         Dictionary<String, Object> properties = new Hashtable<String, Object>();
@@ -200,7 +200,7 @@ public abstract class BaseEventAdminImplTest
         final CountDownLatch first = new CountDownLatch(1);
         final CountDownLatch second = new CountDownLatch(3);
         final AtomicInteger count = new AtomicInteger();
-        ServiceRegistration sr = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
+        ServiceRegistration<?> sr = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
         {
             public void handleEvent(Event event)
             {
@@ -250,8 +250,8 @@ public abstract class BaseEventAdminImplTest
 
         assertNotNull(bundleContext);
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         Dictionary<String, Object> properties = new Hashtable<String, Object>();
@@ -259,7 +259,7 @@ public abstract class BaseEventAdminImplTest
 
         final CountDownLatch first = new CountDownLatch(1);
         final AtomicInteger count = new AtomicInteger();
-        ServiceRegistration faulty = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
+        ServiceRegistration<?> faulty = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
         {
             public void handleEvent(Event event)
             {
@@ -280,7 +280,7 @@ public abstract class BaseEventAdminImplTest
         }, properties);
 
         final CountDownLatch second = new CountDownLatch(5);
-        ServiceRegistration srLatch = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
+        ServiceRegistration<?> srLatch = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
         {
             public void handleEvent(Event event)
             {
@@ -317,8 +317,8 @@ public abstract class BaseEventAdminImplTest
     {
         assertNotNull(bundleContext);
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        final EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        final EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         Dictionary<String, Object> properties = new Hashtable<String, Object>();
@@ -327,9 +327,11 @@ public abstract class BaseEventAdminImplTest
         final int MAX_LISTENERS = 128;
         final int MAX_MESSENGERS = 1024;
         final CountDownLatch latch = new CountDownLatch(4 * MAX_LISTENERS * MAX_MESSENGERS);
-        ServiceRegistration[] registrations = new ServiceRegistration[MAX_LISTENERS];
+        ServiceRegistration<?>[] registrations = new ServiceRegistration<?>[MAX_LISTENERS];
+        @SuppressWarnings({ "rawtypes", "unchecked" })
         final List<Event>[] events = new List[MAX_LISTENERS];
         final Set<Thread> rthreads = Collections.synchronizedSet(new HashSet<Thread>());
+        @SuppressWarnings({ "rawtypes", "unchecked" })
         final Set<Thread>[] rthread = new Set[MAX_LISTENERS];
         final Set<Thread> sthreads = new HashSet<Thread>();
 
@@ -419,8 +421,8 @@ public abstract class BaseEventAdminImplTest
     {
         assertNotNull(bundleContext);
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        final EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        final EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         Dictionary<String, Object> properties = new Hashtable<String, Object>();
@@ -429,9 +431,11 @@ public abstract class BaseEventAdminImplTest
         final int MAX_LISTENERS = 128;
         final int MAX_MESSENGERS = 1024;
         final CountDownLatch latch = new CountDownLatch(4 * MAX_LISTENERS * MAX_MESSENGERS);
-        ServiceRegistration[] registrations = new ServiceRegistration[MAX_LISTENERS];
+        ServiceRegistration<?>[] registrations = new ServiceRegistration<?>[MAX_LISTENERS];
+        @SuppressWarnings({ "rawtypes", "unchecked" })
         final List<Event>[] events = new List[MAX_LISTENERS];
         final Set<Thread> rthreads = Collections.synchronizedSet(new HashSet<Thread>());
+        @SuppressWarnings({ "rawtypes", "unchecked" })
         final Set<Thread>[] rthread = new Set[MAX_LISTENERS];
         final Set<Thread> sthreads = new HashSet<Thread>();
 
@@ -548,8 +552,8 @@ public abstract class BaseEventAdminImplTest
 
         test.start();
 
-        ServiceReference easr = bundleContext.getServiceReference(EventAdmin.class.getName());
-        final EventAdmin eventAdmin = (EventAdmin) bundleContext.getService(easr);
+        ServiceReference<EventAdmin> easr = bundleContext.getServiceReference(EventAdmin.class);
+        final EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
         eventAdmin.sendEvent(new Event("test/event", (Dictionary) null));
@@ -579,8 +583,8 @@ public abstract class BaseEventAdminImplTest
     public void baseBefore()
     {
         hammer = Executors.newFixedThreadPool(16);
-        shareReference = bundleContext.getServiceReference(Share.class.getName());
-        share = (Share) bundleContext.getService(shareReference);
+        shareReference = bundleContext.getServiceReference(Share.class);
+        share = bundleContext.getService(shareReference);
     }
 
     @After

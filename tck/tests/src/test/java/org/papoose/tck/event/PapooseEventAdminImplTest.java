@@ -31,7 +31,7 @@ public class PapooseEventAdminImplTest extends BaseEventAdminImplTest
     private ExecutorService executor;
     private ScheduledExecutorService scheduledExecutor;
     private EventAdminServiceFactory eventAdmin;
-    private ServiceRegistration sr;
+    private ServiceRegistration<?> sr;
 
     @Configuration
     public Option[] configure()
