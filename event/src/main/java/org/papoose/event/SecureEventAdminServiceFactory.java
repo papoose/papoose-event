@@ -14,9 +14,20 @@ import org.osgi.service.event.EventAdmin;
 import org.osgi.service.event.TopicPermission;
 
 /**
+ * An {@link EventAdminServiceFactory} that delivers an event to a handler only if
+ * the bundle of the handler has {@link TopicPermission#SUBSCRIBE} permission for
+ * the event topic.
  */
 public class SecureEventAdminServiceFactory extends EventAdminServiceFactory
 {
+    /**
+     * Creates a factory. Call {@link #start()} before the factory delivers events.
+     *
+     * @param context the bundle context that tracks handlers and registers listeners
+     * @param executor the executor that calls the event handlers
+     * @param scheduledExecutor the executor that runs the handler timeouts
+     * @throws IllegalArgumentException if an argument is {@code null}
+     */
     public SecureEventAdminServiceFactory(BundleContext context, ExecutorService executor, ScheduledExecutorService scheduledExecutor)
     {
         super(context, executor, scheduledExecutor);

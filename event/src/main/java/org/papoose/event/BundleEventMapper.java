@@ -21,6 +21,8 @@ import org.osgi.service.event.EventConstants;
 
 
 /**
+ * Posts each bundle event as an Event Admin event. The event topic is
+ * {@code org/osgi/framework/BundleEvent/} followed by the event type.
  */
 class BundleEventMapper implements BundleListener
 {

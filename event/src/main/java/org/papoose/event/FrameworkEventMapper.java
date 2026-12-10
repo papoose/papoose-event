@@ -21,6 +21,8 @@ import org.osgi.service.event.EventConstants;
 
 
 /**
+ * Posts each framework event as an Event Admin event. The event topic is
+ * {@code org/osgi/framework/FrameworkEvent/} followed by the event type.
  */
 class FrameworkEventMapper implements FrameworkListener
 {

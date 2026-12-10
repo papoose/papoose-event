@@ -43,6 +43,15 @@ import org.papoose.event.util.SerialExecutor;
 
 
 /**
+ * A service factory that gives each bundle an OSGi {@link EventAdmin} service.
+ *
+ * <p>The factory tracks {@link EventHandler} services. It delivers each event to
+ * each handler that has a topic and a filter that match the event. The factory
+ * removes a handler that does not return within the timeout. That handler gets no
+ * more events.
+ *
+ * <p>After {@link #start()}, the factory also posts each framework, bundle and
+ * service event as an Event Admin event.
  */
 public class EventAdminServiceFactory implements ServiceFactory
 {
@@ -74,6 +83,14 @@ public class EventAdminServiceFactory implements ServiceFactory
     private volatile int timeout = 60;
     private volatile TimeUnit timeUnit = TimeUnit.SECONDS;
 
+    /**
+     * Creates a factory. Call {@link #start()} before the factory delivers events.
+     *
+     * @param context the bundle context that tracks handlers and registers listeners
+     * @param executor the executor that calls the event handlers
+     * @param scheduledExecutor the executor that runs the handler timeouts
+     * @throws IllegalArgumentException if an argument is {@code null}
+     */
     public EventAdminServiceFactory(BundleContext context, ExecutorService executor, ScheduledExecutorService scheduledExecutor)
     {
         if (context == null) throw new IllegalArgumentException("Bundle context is null");
@@ -103,28 +120,54 @@ public class EventAdminServiceFactory implements ServiceFactory
         this.loggers = new LogServiceTracker(context);
     }
 
+    /**
+     * Returns the time that a handler can use for one event, in units of
+     * {@link #getTimeUnit()}. The default is 60.
+     *
+     * @return the handler timeout
+     */
     public int getTimeout()
     {
         return timeout;
     }
 
+    /**
+     * Sets the time that a handler can use for one event. A value less than 1 has no
+     * effect.
+     *
+     * @param timeout the timeout, in units of {@link #getTimeUnit()}
+     */
     public void setTimeout(int timeout)
     {
         if (timeout < 1) return;
         this.timeout = timeout;
     }
 
+    /**
+     * Returns the unit of the handler timeout. The default is {@link TimeUnit#SECONDS}.
+     *
+     * @return the unit of the handler timeout
+     */
     public TimeUnit getTimeUnit()
     {
         return timeUnit;
     }
 
+    /**
+     * Sets the unit of the handler timeout. A {@code null} value has no effect.
+     *
+     * @param timeUnit the unit of the handler timeout
+     */
     public void setTimeUnit(TimeUnit timeUnit)
     {
         if (timeUnit == null) return;
         this.timeUnit = timeUnit;
     }
 
+    /**
+     * Starts to track event handlers and log services. Registers the listeners that
+     * post framework, bundle and service events.
+     */
     public void start()
     {
         tracker.open();
@@ -135,6 +178,10 @@ public class EventAdminServiceFactory implements ServiceFactory
         serviceServiceRegistration = context.registerService(ServiceListener.class.getName(), serviceEventMapper, null);
     }
 
+    /**
+     * Unregisters the framework, bundle and service listeners. Closes the trackers
+     * of event handlers and log services.
+     */
     public void stop()
     {
         serviceServiceRegistration.unregister();
@@ -440,8 +487,8 @@ public class EventAdminServiceFactory implements ServiceFactory
      * Check to make sure that the listener has permission to subscribe to the
      * topic of the event.  The default implementation always returns
      * <code>true</code>.
-     * <p/>
-     * This method is overridden by {@link SecureEventAdminServiceFactory}.
+     *
+     * <p>This method is overridden by {@link SecureEventAdminServiceFactory}.
      *
      * @param listener the listener whose permission is to be checked
      * @param event    the event that is to be protected
@@ -530,6 +577,10 @@ public class EventAdminServiceFactory implements ServiceFactory
         private final Set<EventListener> wildcards = new HashSet<>();
     }
 
+    /**
+     * An event handler that the factory tracks, with its topics, its service reference
+     * and its event filter.
+     */
     protected class EventListener implements EventHandler
     {
         private final Executor executor;
@@ -551,6 +602,11 @@ public class EventAdminServiceFactory implements ServiceFactory
             this.filter = (filter == null ? DEFAULT_FILTER : context.createFilter(filter));
         }
 
+        /**
+         * Returns the service reference of the event handler.
+         *
+         * @return the service reference of the event handler
+         */
         public ServiceReference getReference()
         {
             return reference;

@@ -18,6 +18,8 @@ import org.osgi.service.event.EventConstants;
 
 
 /**
+ * Posts each service event as an Event Admin event. The event topic is
+ * {@code org/osgi/framework/ServiceEvent/} followed by the event type.
  */
 class ServiceEventMapper implements ServiceListener
 {

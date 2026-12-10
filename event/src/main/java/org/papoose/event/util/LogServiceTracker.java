@@ -10,9 +10,17 @@ import org.osgi.util.tracker.ServiceTracker;
 
 
 /**
+ * A {@link LogService} that sends each log entry to every tracked log service.
+ * If the tracker tracks no log service, a log call does nothing.
  */
 public class LogServiceTracker extends ServiceTracker implements LogService
 {
+    /**
+     * Creates a tracker for log services. Call {@code open()} before the tracker sends
+     * log entries.
+     *
+     * @param context the bundle context that tracks the log services
+     */
     public LogServiceTracker(BundleContext context)
     {
         super(context, LogService.class.getName(), null);

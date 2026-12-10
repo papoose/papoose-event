@@ -17,6 +17,9 @@ import org.papoose.test.bundles.share.Share;
 
 
 /**
+ * The activator of a test bundle. On start, it registers an {@link EventHandler}
+ * for the topic {@code test/*}. The handler puts each event into the {@link Share}
+ * service with the key {@code EVENT}.
  */
 public class Activator implements BundleActivator
 {
