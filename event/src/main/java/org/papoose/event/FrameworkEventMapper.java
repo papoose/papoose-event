@@ -37,8 +37,6 @@ class FrameworkEventMapper implements FrameworkListener
 
     public void frameworkEvent(FrameworkEvent frameworkEvent)
     {
-        LOGGER.entering(CLASS_NAME, "frameworkEvent", frameworkEvent);
-
         String topic;
         switch (frameworkEvent.getType())
         {
@@ -108,7 +106,5 @@ class FrameworkEventMapper implements FrameworkListener
         if (LOGGER.isLoggable(Level.FINEST)) LOGGER.finest("Posting event " + event);
 
         eventAdmin.postEvent(event);
-
-        LOGGER.exiting(CLASS_NAME, "frameworkEvent");
     }
 }

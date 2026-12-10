@@ -170,8 +170,6 @@ public class EventAdminServiceFactory implements ServiceFactory
 
     void postEvent(final Event event)
     {
-        LOGGER.entering(CLASS_NAME, "postEvent", event);
-
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) sm.checkPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
 
@@ -197,14 +195,10 @@ public class EventAdminServiceFactory implements ServiceFactory
             LOGGER.log(Level.WARNING, "Wait interrupted", ie);
             Thread.currentThread().interrupt();
         }
-
-        LOGGER.exiting(CLASS_NAME, "postEvent");
     }
 
     void sendEvent(final Event event)
     {
-        LOGGER.entering(CLASS_NAME, "sendEvent", event);
-
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) sm.checkPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
 
@@ -239,8 +233,6 @@ public class EventAdminServiceFactory implements ServiceFactory
             LOGGER.log(Level.WARNING, "Wait interrupted", ie);
             Thread.currentThread().interrupt();
         }
-
-        LOGGER.exiting(CLASS_NAME, "sendEvent");
     }
 
     /**
@@ -256,13 +248,10 @@ public class EventAdminServiceFactory implements ServiceFactory
      */
     private Object addingService(ServiceReference reference)
     {
-        LOGGER.entering(CLASS_NAME, "addingService", reference);
-
         Object test = reference.getProperty(EventConstants.EVENT_TOPIC);
         if (test == null)
         {
             LOGGER.finest("Reference does not contain event topic, ignoring");
-            LOGGER.exiting(CLASS_NAME, "addingService", null);
 
             return null;
         }
@@ -279,7 +268,6 @@ public class EventAdminServiceFactory implements ServiceFactory
         else
         {
             LOGGER.finest("Reference contains event topic that is not a String or String[], ignoring");
-            LOGGER.exiting(CLASS_NAME, "addingService", null);
 
             return null;
         }
@@ -293,7 +281,6 @@ public class EventAdminServiceFactory implements ServiceFactory
                 if (!service.getClass().getProtectionDomain().implies(new TopicPermission(topic, TopicPermission.SUBSCRIBE)))
                 {
                     LOGGER.finest("Service does not have permission to subscribe for topic " + topic + ", ignoring");
-                    LOGGER.exiting(CLASS_NAME, "addingService", null);
 
                     return null;
                 }
@@ -312,7 +299,6 @@ public class EventAdminServiceFactory implements ServiceFactory
                 {
                     loggers.log(reference, LogService.LOG_WARNING, "Service has an ill formatted topic " + topics[i] + ", ignoring");
                     LOGGER.finest("Service has an ill formatted topic " + topics[i] + ", ignoring");
-                    LOGGER.exiting(CLASS_NAME, "addingService", null);
 
                     return null;
                 }
@@ -328,42 +314,29 @@ public class EventAdminServiceFactory implements ServiceFactory
 
             add(listener);
 
-            LOGGER.exiting(CLASS_NAME, "addingService", listener);
-
             return listener;
         }
         catch (InvalidSyntaxException e)
         {
             loggers.log(reference, LogService.LOG_WARNING, "Service had an invalid filter " + filter + ", ignoring", e);
             LOGGER.finest("Service had an invalid filter " + filter + ", ignoring");
-            LOGGER.exiting(CLASS_NAME, "addingService", null);
             return null;
         }
     }
 
     private void modifiedService(ServiceReference reference, Object service)
     {
-        LOGGER.entering(CLASS_NAME, "modifiedService", new Object[]{ reference, service });
-
         removedService(reference, service);
         addingService(reference);
-
-        LOGGER.exiting(CLASS_NAME, "modifiedService", null);
     }
 
     private void removedService(ServiceReference reference, Object service)
     {
-        LOGGER.entering(CLASS_NAME, "removedService", new Object[]{ reference, service });
-
         remove((EventListener) service);
-
-        LOGGER.exiting(CLASS_NAME, "removedService", null);
     }
 
     private void add(EventListener listener)
     {
-        LOGGER.entering(CLASS_NAME, "add", listener);
-
         for (String[] tokens : listener.paths)
         {
             Listeners lPtr = listeners;
@@ -397,14 +370,10 @@ public class EventAdminServiceFactory implements ServiceFactory
                 }
             }
         }
-
-        LOGGER.exiting(CLASS_NAME, "add");
     }
 
     private void remove(EventListener listener)
     {
-        LOGGER.entering(CLASS_NAME, "remove", listener);
-
         context.ungetService(listener.reference);
 
         for (String[] tokens : listener.paths)
@@ -436,14 +405,10 @@ public class EventAdminServiceFactory implements ServiceFactory
                 }
             }
         }
-
-        LOGGER.exiting(CLASS_NAME, "remove");
     }
 
     private Set<EventListener> collectListeners(Event event)
     {
-        LOGGER.entering(CLASS_NAME, "collectListeners", event);
-
         Listeners lPtr = listeners;
         Set<EventListener> set = new HashSet<>();
 
@@ -468,8 +433,6 @@ public class EventAdminServiceFactory implements ServiceFactory
             }
         }
 
-        LOGGER.exiting(CLASS_NAME, "collectListeners", set);
-
         return set;
     }
 
@@ -491,8 +454,6 @@ public class EventAdminServiceFactory implements ServiceFactory
 
     private void addListeners(Set<EventListener> to, Set<EventListener> from, Event event)
     {
-        LOGGER.entering(CLASS_NAME, "addListeners", new Object[]{ to, from, event });
-
         if (from != null)
         {
             for (EventListener eventListener : from)
@@ -500,8 +461,6 @@ public class EventAdminServiceFactory implements ServiceFactory
                 if (permissionCheck(eventListener, event) && event.matches(eventListener.filter)) to.add(eventListener);
             }
         }
-
-        LOGGER.exiting(CLASS_NAME, "addListeners");
     }
 
     private class TimeoutRunnable implements Runnable

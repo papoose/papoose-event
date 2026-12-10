@@ -38,8 +38,6 @@ public class PapooseBootLevelService
 
     public void start(Papoose papoose)
     {
-        LOGGER.entering(CLASS_NAME, "start", papoose);
-
         if (papoose == null) throw new IllegalArgumentException("Papoose instance is null");
 
         if (eventAdminService != null)
@@ -95,14 +93,10 @@ public class PapooseBootLevelService
         eventAdminService.start();
 
         registration = bundleContext.registerService(EventAdmin.class.getName(), eventAdminService, null);
-
-        LOGGER.exiting(CLASS_NAME, "start");
     }
 
     public void stop()
     {
-        LOGGER.entering(CLASS_NAME, "stop");
-
         if (eventAdminService == null)
         {
             LOGGER.log(Level.WARNING, "Event Admin service already stopped");
@@ -114,7 +108,5 @@ public class PapooseBootLevelService
 
         eventAdminService.stop();
         eventAdminService = null;
-
-        LOGGER.exiting(CLASS_NAME, "stop");
     }
 }

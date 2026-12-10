@@ -37,8 +37,6 @@ class BundleEventMapper implements BundleListener
 
     public void bundleChanged(BundleEvent bundleEvent)
     {
-        LOGGER.entering(CLASS_NAME, "bundleChanged", bundleEvent);
-
         String topic;
         switch (bundleEvent.getType())
         {
@@ -101,7 +99,5 @@ class BundleEventMapper implements BundleListener
         if (LOGGER.isLoggable(Level.FINEST)) LOGGER.finest("Posting event " + event);
 
         eventAdmin.postEvent(event);
-
-        LOGGER.exiting(CLASS_NAME, "bundleChanged");
     }
 }

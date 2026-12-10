@@ -34,8 +34,6 @@ class ServiceEventMapper implements ServiceListener
 
     public void serviceChanged(ServiceEvent serviceEvent)
     {
-        LOGGER.entering(CLASS_NAME, "serviceChanged", serviceEvent);
-
         String topic;
         switch (serviceEvent.getType())
         {
@@ -85,7 +83,5 @@ class ServiceEventMapper implements ServiceListener
         if (LOGGER.isLoggable(Level.FINEST)) LOGGER.finest("Posting event " + event);
 
         eventAdmin.postEvent(event);
-
-        LOGGER.entering(CLASS_NAME, "serviceChanged");
     }
 }
