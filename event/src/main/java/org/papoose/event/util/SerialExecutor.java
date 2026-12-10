@@ -15,8 +15,6 @@ import java.util.logging.Logger;
  * <p/>
  * Use this class when you need to have multiple queues feeding a single
  * thread pool.
- *
- * @version $Revision: 228 $ $Date: 2010-01-12 13:40:06 -0800 (Tue, 12 Jan 2010) $
  */
 public class SerialExecutor implements Executor
 {

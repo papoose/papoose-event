@@ -21,7 +21,6 @@ import org.papoose.event.util.Util;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 public class PapooseBootLevelService
 {

@@ -18,7 +18,6 @@ import org.osgi.service.event.EventConstants;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 class ServiceEventMapper implements ServiceListener
 {

@@ -13,7 +13,6 @@ import org.ops4j.pax.exam.junit.PaxExam;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 @RunWith(PaxExam.class)
 public class EquinoxEventAdminImplTest extends BaseEventAdminImplTest

@@ -23,7 +23,6 @@ import org.papoose.event.EventAdminServiceFactory;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 @RunWith(PaxExam.class)
 public class PapooseEventAdminImplTest extends BaseEventAdminImplTest

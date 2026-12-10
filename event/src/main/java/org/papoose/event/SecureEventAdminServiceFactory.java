@@ -16,7 +16,6 @@ import org.osgi.service.event.TopicPermission;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 public class SecureEventAdminServiceFactory extends EventAdminServiceFactory
 {

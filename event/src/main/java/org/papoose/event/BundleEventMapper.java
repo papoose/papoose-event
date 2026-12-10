@@ -21,7 +21,6 @@ import org.osgi.service.event.EventConstants;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 class BundleEventMapper implements BundleListener
 {

@@ -7,7 +7,6 @@ import java.util.concurrent.TimeUnit;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 public class Util
 {

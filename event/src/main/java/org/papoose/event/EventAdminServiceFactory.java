@@ -43,7 +43,6 @@ import org.papoose.event.util.SerialExecutor;
 
 
 /**
- * @version $Revision: $ $Date: $
  */
 public class EventAdminServiceFactory implements ServiceFactory
 {
