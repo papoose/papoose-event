@@ -18,7 +18,8 @@
     </modules>
 
     <properties>
-        <paxExamVersion>1.2.1-SNAPSHOT</paxExamVersion>
+        <paxExamVersion>4.14.0</paxExamVersion>
+        <paxUrlVersion>2.6.14</paxUrlVersion>
     </properties>
 
     <dependencyManagement>
@@ -27,35 +28,56 @@
             <dependency>
                 <groupId>junit</groupId>
                 <artifactId>junit</artifactId>
-                <version>4.7</version>
-                <scope>test</scope>
-            </dependency>
-
-            <dependency>
-                <groupId>org.mockito</groupId>
-                <artifactId>mockito-all</artifactId>
-                <version>1.8.2</version>
+                <version>4.13.2</version>
                 <scope>test</scope>
             </dependency>
 
             <dependency>
                 <groupId>org.ops4j.pax.exam</groupId>
-                <artifactId>pax-exam</artifactId>
+                <artifactId>pax-exam-junit4</artifactId>
                 <version>${paxExamVersion}</version>
                 <scope>test</scope>
             </dependency>
 
             <dependency>
                 <groupId>org.ops4j.pax.exam</groupId>
-                <artifactId>pax-exam-junit</artifactId>
+                <artifactId>pax-exam-container-native</artifactId>
                 <version>${paxExamVersion}</version>
                 <scope>test</scope>
             </dependency>
 
             <dependency>
                 <groupId>org.ops4j.pax.exam</groupId>
-                <artifactId>pax-exam-container-default</artifactId>
+                <artifactId>pax-exam-link-mvn</artifactId>
                 <version>${paxExamVersion}</version>
+                <scope>test</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.ops4j.pax.url</groupId>
+                <artifactId>pax-url-aether</artifactId>
+                <version>${paxUrlVersion}</version>
+                <scope>test</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>org.apache.felix.framework</artifactId>
+                <version>7.0.5</version>
+                <scope>test</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>javax.inject</groupId>
+                <artifactId>javax.inject</artifactId>
+                <version>1</version>
+                <scope>test</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-simple</artifactId>
+                <version>1.7.36</version>
                 <scope>test</scope>
             </dependency>
 

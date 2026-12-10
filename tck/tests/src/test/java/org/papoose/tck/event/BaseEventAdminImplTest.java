@@ -24,16 +24,11 @@ import org.junit.Assert;
 import static org.junit.Assert.assertNotNull;
 import org.junit.Before;
 import org.junit.Test;
+import static org.ops4j.pax.exam.CoreOptions.composite;
+import static org.ops4j.pax.exam.CoreOptions.junitBundles;
 import static org.ops4j.pax.exam.CoreOptions.mavenBundle;
-import static org.ops4j.pax.exam.CoreOptions.options;
-import static org.ops4j.pax.exam.CoreOptions.provision;
-import org.ops4j.pax.exam.Inject;
-import static org.ops4j.pax.exam.MavenUtils.asInProject;
+import javax.inject.Inject;
 import org.ops4j.pax.exam.Option;
-import static org.ops4j.pax.exam.container.def.PaxRunnerOptions.compendiumProfile;
-import static org.ops4j.pax.exam.container.def.PaxRunnerOptions.vmOption;
-import org.ops4j.pax.exam.junit.AppliesTo;
-import org.ops4j.pax.exam.junit.Configuration;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
@@ -53,35 +48,22 @@ import org.papoose.test.bundles.share.ShareListener;
 public abstract class BaseEventAdminImplTest
 {
     @Inject
-    protected BundleContext bundleContext = null;
+    protected BundleContext bundleContext;
     private ExecutorService hammer;
     protected ServiceReference shareReference;
     protected Share share;
 
-    @Configuration
-    public static Option[] baseConfigure()
+    /**
+     * Bundles every implementation test needs: the OSGi compendium API, the
+     * shared state bundle and the test bundle, which is installed but not started.
+     */
+    protected static Option baseOptions()
     {
-        return options(
-                compendiumProfile(),
-                // vmOption("-Xmx1024M -Xrunjdwp:transport=dt_socket,server=y,suspend=y,address=5005"),
-                // this is necessary to let junit runner not timout the remote process before attaching debugger
-                // setting timeout to 0 means wait as long as the remote service comes available.
-                // starting with version 0.5.0 of PAx Exam this is no longer required as by default the framework tests
-                // will not be triggered till the framework is not started
-                // waitForFrameworkStartup()
-                provision(
-                        mavenBundle().groupId("org.papoose.cmpn.tck.bundles.event").artifactId("bundle").version(asInProject()).start(false),
-                        mavenBundle().groupId("org.papoose.test.bundles").artifactId("test-share").version(asInProject())
-                )
-        );
-    }
-
-    @Configuration
-    @AppliesTo({ "testMessageOrdering", "testHammerEvent" })
-    public static Option[] baseConfigureTestTimeout()
-    {
-        return options(
-                vmOption("-Xmx1024M")
+        return composite(
+                junitBundles(),
+                mavenBundle().groupId("org.osgi").artifactId("org.osgi.compendium").versionAsInProject(),
+                mavenBundle().groupId("org.papoose.test.bundles").artifactId("test-share").versionAsInProject(),
+                mavenBundle().groupId("org.papoose.cmpn.tck.bundles.event").artifactId("bundle").versionAsInProject().noStart()
         );
     }
 

@@ -11,16 +11,11 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.runner.RunWith;
-import static org.ops4j.pax.exam.CoreOptions.equinox;
-import static org.ops4j.pax.exam.CoreOptions.felix;
-import static org.ops4j.pax.exam.CoreOptions.knopflerfish;
 import static org.ops4j.pax.exam.CoreOptions.mavenBundle;
 import static org.ops4j.pax.exam.CoreOptions.options;
-import static org.ops4j.pax.exam.CoreOptions.provision;
-import static org.ops4j.pax.exam.MavenUtils.asInProject;
+import org.ops4j.pax.exam.Configuration;
 import org.ops4j.pax.exam.Option;
-import org.ops4j.pax.exam.junit.Configuration;
-import org.ops4j.pax.exam.junit.JUnit4TestRunner;
+import org.ops4j.pax.exam.junit.PaxExam;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.event.EventAdmin;
 
@@ -30,7 +25,7 @@ import org.papoose.event.EventAdminServiceFactory;
 /**
  * @version $Revision: $ $Date: $
  */
-@RunWith(JUnit4TestRunner.class)
+@RunWith(PaxExam.class)
 public class PapooseEventAdminImplTest extends BaseEventAdminImplTest
 {
     private ExecutorService executor;
@@ -39,16 +34,11 @@ public class PapooseEventAdminImplTest extends BaseEventAdminImplTest
     private ServiceRegistration sr;
 
     @Configuration
-    public static Option[] configure()
+    public Option[] configure()
     {
         return options(
-                equinox(),
-                felix(),
-                knopflerfish(),
-                // papoose(),
-                provision(
-                        mavenBundle().groupId("org.papoose.cmpn").artifactId("papoose-event").version(asInProject())
-                )
+                baseOptions(),
+                mavenBundle().groupId("org.papoose.cmpn").artifactId("papoose-event").versionAsInProject()
         );
     }
 

@@ -5,46 +5,32 @@ package org.papoose.tck.event;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import static org.ops4j.pax.exam.CoreOptions.equinox;
-import static org.ops4j.pax.exam.CoreOptions.felix;
-import static org.ops4j.pax.exam.CoreOptions.knopflerfish;
 import static org.ops4j.pax.exam.CoreOptions.mavenBundle;
 import static org.ops4j.pax.exam.CoreOptions.options;
-import static org.ops4j.pax.exam.CoreOptions.provision;
 import static org.ops4j.pax.exam.CoreOptions.systemProperty;
-import static org.ops4j.pax.exam.MavenUtils.asInProject;
+import org.ops4j.pax.exam.Configuration;
 import org.ops4j.pax.exam.Option;
-import org.ops4j.pax.exam.junit.AppliesTo;
-import org.ops4j.pax.exam.junit.Configuration;
-import org.ops4j.pax.exam.junit.JUnit4TestRunner;
+import org.ops4j.pax.exam.junit.PaxExam;
 
 
 /**
  * @version $Revision: $ $Date: $
  */
-@RunWith(JUnit4TestRunner.class)
+@RunWith(PaxExam.class)
 public class FelixEventAdminImplTest extends BaseEventAdminImplTest
 {
+    /**
+     * Felix reads its handler timeout once at startup, so the lower timeout
+     * that testTimeout needs applies to the whole class. Every other handler
+     * here returns within 100ms.
+     */
     @Configuration
-    public static Option[] configure()
+    public Option[] configure()
     {
         return options(
-                equinox(),
-                felix(),
-                knopflerfish(),
-                // papoose(),
-                provision(
-                        mavenBundle().groupId("org.apache.felix").artifactId("org.apache.felix.eventadmin").version(asInProject())
-                )
-        );
-    }
-
-    @Configuration
-    @AppliesTo("testTimeout")
-    public static Option[] configureTestTimeout()
-    {
-        return options(
-                systemProperty("org.apache.felix.eventadmin.Timeout").value("200")
+                baseOptions(),
+                systemProperty("org.apache.felix.eventadmin.Timeout").value("200"),
+                mavenBundle().groupId("org.apache.felix").artifactId("org.apache.felix.eventadmin").versionAsInProject()
         );
     }
 
