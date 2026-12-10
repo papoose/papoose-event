@@ -53,7 +53,7 @@ class ServiceEventMapper implements ServiceListener
                 return;
         }
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
 
         properties.put(EventConstants.EVENT, serviceEvent);
 

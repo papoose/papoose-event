@@ -68,7 +68,7 @@ class BundleEventMapper implements BundleListener
                 return;
         }
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
 
         Bundle bundle = bundleEvent.getBundle();
 
@@ -82,7 +82,7 @@ class BundleEventMapper implements BundleListener
         Map<X509Certificate, List<X509Certificate>> certificates = bundle.getSignerCertificates(Bundle.SIGNERS_ALL);
         if (certificates != null && !certificates.keySet().isEmpty())
         {
-            Set<String> signers = new HashSet<String>();
+            Set<String> signers = new HashSet<>();
             for (X509Certificate certificate : certificates.keySet())
             {
                 signers.add(certificate.getSubjectDN().getName());

@@ -76,7 +76,7 @@ public abstract class BaseEventAdminImplTest
         EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
         properties.put(EventConstants.EVENT_TOPIC, "a/b/c/d");
 
         final CountDownLatch first = new CountDownLatch(1);
@@ -135,7 +135,7 @@ public abstract class BaseEventAdminImplTest
         EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
         properties.put(EventConstants.EVENT_TOPIC, "a/b/c/*");
 
         final CountDownLatch first = new CountDownLatch(1);
@@ -194,7 +194,7 @@ public abstract class BaseEventAdminImplTest
         EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
         properties.put(EventConstants.EVENT_TOPIC, "a/*");
 
         final CountDownLatch first = new CountDownLatch(1);
@@ -254,7 +254,7 @@ public abstract class BaseEventAdminImplTest
         EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
         properties.put(EventConstants.EVENT_TOPIC, "a/b/c/d");
 
         final CountDownLatch first = new CountDownLatch(1);
@@ -321,7 +321,7 @@ public abstract class BaseEventAdminImplTest
         final EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
         properties.put(EventConstants.EVENT_TOPIC, "a/*");
 
         final int MAX_LISTENERS = 128;
@@ -330,16 +330,16 @@ public abstract class BaseEventAdminImplTest
         ServiceRegistration<?>[] registrations = new ServiceRegistration<?>[MAX_LISTENERS];
         @SuppressWarnings({ "rawtypes", "unchecked" })
         final List<Event>[] events = new List[MAX_LISTENERS];
-        final Set<Thread> rthreads = Collections.synchronizedSet(new HashSet<Thread>());
+        final Set<Thread> rthreads = Collections.synchronizedSet(new HashSet<>());
         @SuppressWarnings({ "rawtypes", "unchecked" })
         final Set<Thread>[] rthread = new Set[MAX_LISTENERS];
-        final Set<Thread> sthreads = new HashSet<Thread>();
+        final Set<Thread> sthreads = new HashSet<>();
 
         for (int listener = 0; listener < MAX_LISTENERS; listener++)
         {
             final int myIndex = listener;
-            events[listener] = Collections.synchronizedList(new ArrayList<Event>());
-            rthread[listener] = Collections.synchronizedSet(new HashSet<Thread>());
+            events[listener] = Collections.synchronizedList(new ArrayList<>());
+            rthread[listener] = Collections.synchronizedSet(new HashSet<>());
             registrations[listener] = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
             {
                 public synchronized void handleEvent(Event event)
@@ -374,7 +374,7 @@ public abstract class BaseEventAdminImplTest
 
             for (int listener = 0; listener < MAX_LISTENERS; listener++)
             {
-                Map<Integer, List<Event>> sorted = new HashMap<Integer, List<Event>>();
+                Map<Integer, List<Event>> sorted = new HashMap<>();
                 for (int message = 0; message < MAX_MESSENGERS * 4; message++)
                 {
                     Event event = events[listener].get(message);
@@ -383,7 +383,7 @@ public abstract class BaseEventAdminImplTest
                     Integer messengerId = Integer.parseInt(tokens[tokens.length - 1]);
 
                     List<Event> list = sorted.get(messengerId);
-                    if (list == null) sorted.put(messengerId, list = new ArrayList<Event>());
+                    if (list == null) sorted.put(messengerId, list = new ArrayList<>());
                     list.add(event);
                 }
 
@@ -425,7 +425,7 @@ public abstract class BaseEventAdminImplTest
         final EventAdmin eventAdmin = bundleContext.getService(easr);
         assertNotNull(eventAdmin);
 
-        Dictionary<String, Object> properties = new Hashtable<String, Object>();
+        Dictionary<String, Object> properties = new Hashtable<>();
         properties.put(EventConstants.EVENT_TOPIC, "a/*");
 
         final int MAX_LISTENERS = 128;
@@ -434,16 +434,16 @@ public abstract class BaseEventAdminImplTest
         ServiceRegistration<?>[] registrations = new ServiceRegistration<?>[MAX_LISTENERS];
         @SuppressWarnings({ "rawtypes", "unchecked" })
         final List<Event>[] events = new List[MAX_LISTENERS];
-        final Set<Thread> rthreads = Collections.synchronizedSet(new HashSet<Thread>());
+        final Set<Thread> rthreads = Collections.synchronizedSet(new HashSet<>());
         @SuppressWarnings({ "rawtypes", "unchecked" })
         final Set<Thread>[] rthread = new Set[MAX_LISTENERS];
-        final Set<Thread> sthreads = new HashSet<Thread>();
+        final Set<Thread> sthreads = new HashSet<>();
 
         for (int listener = 0; listener < MAX_LISTENERS; listener++)
         {
             final int myIndex = listener;
-            events[listener] = Collections.synchronizedList(new ArrayList<Event>());
-            rthread[listener] = Collections.synchronizedSet(new HashSet<Thread>());
+            events[listener] = Collections.synchronizedList(new ArrayList<>());
+            rthread[listener] = Collections.synchronizedSet(new HashSet<>());
             registrations[listener] = bundleContext.registerService(EventHandler.class.getName(), new EventHandler()
             {
                 public void handleEvent(Event event)
@@ -487,7 +487,7 @@ public abstract class BaseEventAdminImplTest
 
             for (int listener = 0; listener < MAX_LISTENERS; listener++)
             {
-                Map<Integer, List<Event>> sorted = new HashMap<Integer, List<Event>>();
+                Map<Integer, List<Event>> sorted = new HashMap<>();
                 for (int message = 0; message < MAX_MESSENGERS * 4; message++)
                 {
                     Event event = events[listener].get(message);
@@ -496,7 +496,7 @@ public abstract class BaseEventAdminImplTest
                     Integer messengerId = Integer.parseInt(tokens[tokens.length - 1]);
 
                     List<Event> list = sorted.get(messengerId);
-                    if (list == null) sorted.put(messengerId, list = new ArrayList<Event>());
+                    if (list == null) sorted.put(messengerId, list = new ArrayList<>());
                     list.add(event);
                 }
 
@@ -522,7 +522,7 @@ public abstract class BaseEventAdminImplTest
     @Test
     public void testBundleUnregsiter() throws Exception
     {
-        final Map<String, Object> state = new HashMap<String, Object>();
+        final Map<String, Object> state = new HashMap<>();
         share.addListener(new ShareListener()
         {
             public void get(String key, Object value)

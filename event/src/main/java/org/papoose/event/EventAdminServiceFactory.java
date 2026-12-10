@@ -446,7 +446,7 @@ public class EventAdminServiceFactory implements ServiceFactory
         LOGGER.entering(CLASS_NAME, "collectListeners", event);
 
         Listeners lPtr = listeners;
-        Set<EventListener> set = new HashSet<EventListener>();
+        Set<EventListener> set = new HashSet<>();
 
         String[] tokens = event.getTopic().split("/");
         for (int i = 0; i < tokens.length - 1; i++)
@@ -570,9 +570,9 @@ public class EventAdminServiceFactory implements ServiceFactory
 
     private static class Listeners
     {
-        private final Map<String, Listeners> children = new Hashtable<String, Listeners>();
-        private final Set<EventListener> handlers = new HashSet<EventListener>();
-        private final Set<EventListener> wildcards = new HashSet<EventListener>();
+        private final Map<String, Listeners> children = new Hashtable<>();
+        private final Set<EventListener> handlers = new HashSet<>();
+        private final Set<EventListener> wildcards = new HashSet<>();
     }
 
     protected class EventListener implements EventHandler
