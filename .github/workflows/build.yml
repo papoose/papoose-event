@@ -31,3 +31,11 @@ jobs:
 
       - name: Build and test
         run: ./mvnw -B install
+
+      - name: Upload coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: tck/tests/target/site/jacoco-aggregate/jacoco.xml
+          format: jacoco
+          base-path: event/src/main/java
+          fail-on-error: false
