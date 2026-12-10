@@ -1,0 +1,33 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Unpublished upstream build: the framework.
+      - uses: actions/checkout@v7
+        with:
+          repository: papoose/papoose-core
+          path: deps/papoose-core
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Install papoose-core
+        working-directory: deps/papoose-core
+        run: ./mvnw -B -DskipTests install
+
+      - name: Build and test
+        run: ./mvnw -B install
