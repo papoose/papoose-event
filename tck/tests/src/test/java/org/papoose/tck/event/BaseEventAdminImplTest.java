@@ -468,18 +468,15 @@ public abstract class BaseEventAdminImplTest
             for (int messenger = 0; messenger < MAX_MESSENGERS; messenger++)
             {
                 final int messengerId = messenger;
-                hammer.execute(new Runnable()
+                hammer.execute(() ->
                 {
-                    public void run()
-                    {
-                        eventAdmin.postEvent(new Event("a/b/" + messengerId, (Dictionary) null));
-                        eventAdmin.postEvent(new Event("a/b/c/" + messengerId, (Dictionary) null));
-                        eventAdmin.postEvent(new Event("a/b/c/d/" + messengerId, (Dictionary) null));
-                        eventAdmin.postEvent(new Event("z/b/c/d/" + messengerId, (Dictionary) null));
-                        eventAdmin.postEvent(new Event("a/b/c/d/e/" + messengerId, (Dictionary) null));
+                    eventAdmin.postEvent(new Event("a/b/" + messengerId, (Dictionary) null));
+                    eventAdmin.postEvent(new Event("a/b/c/" + messengerId, (Dictionary) null));
+                    eventAdmin.postEvent(new Event("a/b/c/d/" + messengerId, (Dictionary) null));
+                    eventAdmin.postEvent(new Event("z/b/c/d/" + messengerId, (Dictionary) null));
+                    eventAdmin.postEvent(new Event("a/b/c/d/e/" + messengerId, (Dictionary) null));
 
-                        sthreads.add(Thread.currentThread());
-                    }
+                    sthreads.add(Thread.currentThread());
                 });
             }
 

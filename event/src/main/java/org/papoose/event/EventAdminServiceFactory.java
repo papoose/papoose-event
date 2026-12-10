@@ -531,15 +531,12 @@ public class EventAdminServiceFactory implements ServiceFactory
             ScheduledFuture<?> future = null;
             try
             {
-                future = scheduledExecutor.schedule(new Runnable()
+                future = scheduledExecutor.schedule(() ->
                 {
-                    public void run()
-                    {
-                        loggers.log(listener.reference, LogService.LOG_WARNING, "Listener timeout, will be blacklisted");
-                        LOGGER.warning("Listener timeout, " + listener.reference + " will be blacklisted");
+                    loggers.log(listener.reference, LogService.LOG_WARNING, "Listener timeout, will be blacklisted");
+                    LOGGER.warning("Listener timeout, " + listener.reference + " will be blacklisted");
 
-                        remove(listener);
-                    }
+                    remove(listener);
                 }, timeout, timeUnit);
 
                 listener.handleEvent(event);
