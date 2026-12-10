@@ -5,9 +5,9 @@ package org.papoose.event;
 
 import java.util.Dictionary;
 import java.util.HashSet;
-import java.util.Hashtable;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -567,7 +567,7 @@ public class EventAdminServiceFactory implements ServiceFactory
 
     private static class Listeners
     {
-        private final Map<String, Listeners> children = new Hashtable<>();
+        private final Map<String, Listeners> children = new ConcurrentHashMap<>();
         private final Set<EventListener> handlers = new HashSet<>();
         private final Set<EventListener> wildcards = new HashSet<>();
     }
