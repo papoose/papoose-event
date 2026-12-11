@@ -22,24 +22,28 @@ public class LogServiceTracker extends ServiceTracker implements LogService {
         super(context, LogService.class.getName(), null);
     }
 
+    @Override
     public void log(int level, String message) {
         for (LogService service : getLogServices()) {
             service.log(level, message);
         }
     }
 
+    @Override
     public void log(int level, String message, Throwable exception) {
         for (LogService service : getLogServices()) {
             service.log(level, message, exception);
         }
     }
 
+    @Override
     public void log(ServiceReference sr, int level, String message) {
         for (LogService service : getLogServices()) {
             service.log(sr, level, message);
         }
     }
 
+    @Override
     public void log(ServiceReference sr, int level, String message, Throwable exception) {
         for (LogService service : getLogServices()) {
             service.log(sr, level, message, exception);

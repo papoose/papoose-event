@@ -20,6 +20,7 @@ import java.util.Hashtable;
  * EVENT}.
  */
 public class Activator implements BundleActivator {
+    @Override
     public void start(final BundleContext context) throws Exception {
         ServiceReference shareReference = context.getServiceReference(Share.class.getName());
         final Share share = (Share) context.getService(shareReference);
@@ -37,6 +38,7 @@ public class Activator implements BundleActivator {
                 properties);
     }
 
+    @Override
     public void stop(BundleContext context) throws Exception {
         // normally one would be symmetric and unregister service but,
         // we are testing the service's ability to catch this

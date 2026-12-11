@@ -207,6 +207,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
         loggers.close();
     }
 
+    @Override
     public Object getService(Bundle bundle, ServiceRegistration registration) {
         return new EventAdmin() {
             public void postEvent(Event event) {
@@ -219,6 +220,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
         };
     }
 
+    @Override
     public void ungetService(Bundle bundle, ServiceRegistration registration, Object service) {}
 
     void postEvent(final Event event) {
@@ -590,6 +592,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
             return reference;
         }
 
+        @Override
         public void handleEvent(Event event) {
             handler.handleEvent(event);
         }
