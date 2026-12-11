@@ -97,10 +97,15 @@ public class EventAdminServiceFactory implements ServiceFactory {
             BundleContext context,
             ExecutorService executor,
             ScheduledExecutorService scheduledExecutor) {
-        if (context == null) throw new IllegalArgumentException("Bundle context is null");
-        if (executor == null) throw new IllegalArgumentException("Executor service is null");
-        if (scheduledExecutor == null)
+        if (context == null) {
+            throw new IllegalArgumentException("Bundle context is null");
+        }
+        if (executor == null) {
+            throw new IllegalArgumentException("Executor service is null");
+        }
+        if (scheduledExecutor == null) {
             throw new IllegalArgumentException("Scheduled executor service is null");
+        }
 
         this.context = context;
         this.tracker =
@@ -142,7 +147,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * @param timeout the timeout, in units of {@link #getTimeUnit()}
      */
     public void setTimeout(int timeout) {
-        if (timeout < 1) return;
+        if (timeout < 1) {
+            return;
+        }
         this.timeout = timeout;
     }
 
@@ -161,7 +168,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * @param timeUnit the unit of the handler timeout
      */
     public void setTimeUnit(TimeUnit timeUnit) {
-        if (timeUnit == null) return;
+        if (timeUnit == null) {
+            return;
+        }
         this.timeUnit = timeUnit;
     }
 
@@ -214,8 +223,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
     void postEvent(final Event event) {
         SecurityManager sm = System.getSecurityManager();
-        if (sm != null)
+        if (sm != null) {
             sm.checkPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
+        }
 
         try {
             semaphore.acquire();
@@ -236,8 +246,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
     void sendEvent(final Event event) {
         SecurityManager sm = System.getSecurityManager();
-        if (sm != null)
+        if (sm != null) {
             sm.checkPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
+        }
 
         try {
             semaphore.acquire();
@@ -362,7 +373,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
             for (int i = 0; i < tokens.length - 1; i++) {
                 synchronized (lPtr.children) {
                     Listeners check = lPtr.children.get(tokens[i]);
-                    if (check == null) lPtr.children.put(tokens[i], check = new Listeners());
+                    if (check == null) {
+                        lPtr.children.put(tokens[i], check = new Listeners());
+                    }
                     lPtr = check;
                 }
             }
@@ -375,7 +388,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
             } else {
                 synchronized (lPtr.handlers) {
                     Listeners check = lPtr.children.get(token);
-                    if (check == null) lPtr.children.put(token, check = new Listeners());
+                    if (check == null) {
+                        lPtr.children.put(token, check = new Listeners());
+                    }
 
                     check.handlers.add(listener);
                 }
@@ -391,7 +406,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
             for (int i = 0; i < tokens.length - 1; i++) {
                 lPtr = lPtr.children.get(tokens[i]);
-                if (lPtr == null) return;
+                if (lPtr == null) {
+                    return;
+                }
             }
 
             String token = tokens[tokens.length - 1];
@@ -402,7 +419,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
             } else {
                 synchronized (lPtr.handlers) {
                     Listeners check = lPtr.children.get(token);
-                    if (check == null) lPtr.children.put(token, check = new Listeners());
+                    if (check == null) {
+                        lPtr.children.put(token, check = new Listeners());
+                    }
 
                     check.handlers.remove(listener);
                 }
@@ -419,7 +438,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
             addListeners(set, lPtr.wildcards, event);
 
             lPtr = lPtr.children.get(tokens[i]);
-            if (lPtr == null) break;
+            if (lPtr == null) {
+                break;
+            }
         }
 
         if (lPtr != null) {
@@ -453,8 +474,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
     private void addListeners(Set<EventListener> to, Set<EventListener> from, Event event) {
         if (from != null) {
             for (EventListener eventListener : from) {
-                if (permissionCheck(eventListener, event) && event.matches(eventListener.filter))
+                if (permissionCheck(eventListener, event) && event.matches(eventListener.filter)) {
                     to.add(eventListener);
+                }
             }
         }
     }
@@ -513,8 +535,12 @@ public class EventAdminServiceFactory implements ServiceFactory {
                         listener.reference, LogService.LOG_WARNING, "Listener threw exception", t);
                 LOGGER.log(Level.WARNING, "Listener threw exception", t);
             } finally {
-                if (future != null) future.cancel(false);
-                if (latch != null) latch.countDown();
+                if (future != null) {
+                    future.cancel(false);
+                }
+                if (latch != null) {
+                    latch.countDown();
+                }
             }
         }
 
@@ -572,9 +598,13 @@ public class EventAdminServiceFactory implements ServiceFactory {
         public String toString() {
             StringBuilder builder = new StringBuilder("(");
             for (String[] path : paths) {
-                if (builder.length() > 1) builder.append(", ");
+                if (builder.length() > 1) {
+                    builder.append(", ");
+                }
                 builder.append(path[0]);
-                for (int i = 1; i < path.length; i++) builder.append("/").append(path[i]);
+                for (int i = 1; i < path.length; i++) {
+                    builder.append("/").append(path[i]);
+                }
             }
             builder.append(")");
 

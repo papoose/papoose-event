@@ -70,10 +70,12 @@ class BundleEventMapper implements BundleListener {
         properties.put(EventConstants.EVENT, bundleEvent);
 
         properties.put(EventConstants.BUNDLE_ID, bundle.getBundleId());
-        if (bundle.getSymbolicName() != null)
+        if (bundle.getSymbolicName() != null) {
             properties.put(EventConstants.BUNDLE_SYMBOLICNAME, bundle.getSymbolicName());
-        if (bundle.getVersion() != null)
+        }
+        if (bundle.getVersion() != null) {
             properties.put(EventConstants.BUNDLE_VERSION, bundle.getVersion());
+        }
         properties.put(EventConstants.BUNDLE, bundle);
 
         Map<X509Certificate, List<X509Certificate>> certificates =
@@ -92,7 +94,9 @@ class BundleEventMapper implements BundleListener {
 
         Event event = new Event(topic, properties);
 
-        if (LOGGER.isLoggable(Level.FINEST)) LOGGER.finest("Posting event " + event);
+        if (LOGGER.isLoggable(Level.FINEST)) {
+            LOGGER.finest("Posting event " + event);
+        }
 
         eventAdmin.postEvent(event);
     }

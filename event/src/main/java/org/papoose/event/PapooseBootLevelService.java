@@ -83,7 +83,9 @@ public class PapooseBootLevelService {
      * @throws IllegalArgumentException if {@code papoose} is {@code null}
      */
     public void start(Papoose papoose) {
-        if (papoose == null) throw new IllegalArgumentException("Papoose instance is null");
+        if (papoose == null) {
+            throw new IllegalArgumentException("Papoose instance is null");
+        }
 
         if (eventAdminService != null) {
             LOGGER.log(Level.WARNING, "Event Admin service already started");
@@ -127,8 +129,9 @@ public class PapooseBootLevelService {
         int scheduleCorePoolSize =
                 Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_SCHEDULE_CORE_POOL_SIZE), 1);
 
-        if (LOGGER.isLoggable(Level.FINEST))
+        if (LOGGER.isLoggable(Level.FINEST)) {
             LOGGER.finest("scheduleCorePoolSize: " + scheduleCorePoolSize);
+        }
 
         ScheduledExecutorService scheduledExecutor =
                 new ScheduledThreadPoolExecutor(scheduleCorePoolSize);

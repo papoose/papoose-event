@@ -51,7 +51,9 @@ public class LogServiceTracker extends ServiceTracker implements LogService {
     private LogService[] getLogServices() {
         LogService[] services = (LogService[]) getServices();
 
-        if (services == null) services = EMPTY;
+        if (services == null) {
+            services = EMPTY;
+        }
 
         return services;
     }

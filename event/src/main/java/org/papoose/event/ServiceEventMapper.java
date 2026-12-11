@@ -72,7 +72,9 @@ class ServiceEventMapper implements ServiceListener {
 
         Event event = new Event(topic, properties);
 
-        if (LOGGER.isLoggable(Level.FINEST)) LOGGER.finest("Posting event " + event);
+        if (LOGGER.isLoggable(Level.FINEST)) {
+            LOGGER.finest("Posting event " + event);
+        }
 
         eventAdmin.postEvent(event);
     }

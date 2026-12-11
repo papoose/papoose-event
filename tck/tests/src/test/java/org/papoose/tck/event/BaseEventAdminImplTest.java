@@ -354,7 +354,9 @@ public abstract class BaseEventAdminImplTest {
                     Integer messengerId = Integer.parseInt(tokens[tokens.length - 1]);
 
                     List<Event> list = sorted.get(messengerId);
-                    if (list == null) sorted.put(messengerId, list = new ArrayList<>());
+                    if (list == null) {
+                        sorted.put(messengerId, list = new ArrayList<>());
+                    }
                     list.add(event);
                 }
 
@@ -404,7 +406,9 @@ public abstract class BaseEventAdminImplTest {
                 }
             }
         } finally {
-            for (int i = 0; i < MAX_LISTENERS; i++) registrations[i].unregister();
+            for (int i = 0; i < MAX_LISTENERS; i++) {
+                registrations[i].unregister();
+            }
         }
     }
 
@@ -483,7 +487,9 @@ public abstract class BaseEventAdminImplTest {
                     Integer messengerId = Integer.parseInt(tokens[tokens.length - 1]);
 
                     List<Event> list = sorted.get(messengerId);
-                    if (list == null) sorted.put(messengerId, list = new ArrayList<>());
+                    if (list == null) {
+                        sorted.put(messengerId, list = new ArrayList<>());
+                    }
                     list.add(event);
                 }
 
@@ -519,7 +525,9 @@ public abstract class BaseEventAdminImplTest {
                 }
             }
         } finally {
-            for (int i = 0; i < MAX_LISTENERS; i++) registrations[i].unregister();
+            for (int i = 0; i < MAX_LISTENERS; i++) {
+                registrations[i].unregister();
+            }
         }
     }
 
