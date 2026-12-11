@@ -3,12 +3,6 @@
 
 package org.papoose.event;
 
-import java.util.Arrays;
-import java.util.Dictionary;
-import java.util.Hashtable;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceEvent;
 import org.osgi.framework.ServiceListener;
@@ -16,29 +10,30 @@ import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventConstants;
 
+import java.util.Arrays;
+import java.util.Dictionary;
+import java.util.Hashtable;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
- * Posts each service event as an Event Admin event. The event topic is
- * {@code org/osgi/framework/ServiceEvent/} followed by the event type.
+ * Posts each service event as an Event Admin event. The event topic is {@code
+ * org/osgi/framework/ServiceEvent/} followed by the event type.
  */
-class ServiceEventMapper implements ServiceListener
-{
-    private final static String CLASS_NAME = ServiceEventMapper.class.getName();
-    private final static Logger LOGGER = Logger.getLogger(CLASS_NAME);
+class ServiceEventMapper implements ServiceListener {
+    private static final String CLASS_NAME = ServiceEventMapper.class.getName();
+    private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
     private final EventAdminServiceFactory eventAdmin;
 
-    ServiceEventMapper(EventAdminServiceFactory eventAdmin)
-    {
+    ServiceEventMapper(EventAdminServiceFactory eventAdmin) {
         assert eventAdmin != null;
 
         this.eventAdmin = eventAdmin;
     }
 
-    public void serviceChanged(ServiceEvent serviceEvent)
-    {
+    public void serviceChanged(ServiceEvent serviceEvent) {
         String topic;
-        switch (serviceEvent.getType())
-        {
+        switch (serviceEvent.getType()) {
             case ServiceEvent.REGISTERED:
                 topic = "org/osgi/framework/ServiceEvent/REGISTERED";
                 break;
@@ -61,23 +56,18 @@ class ServiceEventMapper implements ServiceListener
         properties.put(EventConstants.SERVICE_ID, reference.getProperty(Constants.SERVICE_ID));
 
         Object servicePid = reference.getProperty(Constants.SERVICE_PID);
-        if (servicePid instanceof String)
-        {
+        if (servicePid instanceof String) {
             properties.put(EventConstants.SERVICE_PID, servicePid);
-        }
-        else if (servicePid instanceof String[])
-        {
+        } else if (servicePid instanceof String[]) {
             properties.put(EventConstants.SERVICE_PID, Arrays.asList((String[]) servicePid));
         }
 
         Object objectClass = reference.getProperty(Constants.OBJECTCLASS);
-        if (servicePid instanceof String)
-        {
+        if (servicePid instanceof String) {
             properties.put(EventConstants.SERVICE_OBJECTCLASS, objectClass);
-        }
-        else if (servicePid instanceof String[])
-        {
-            properties.put(EventConstants.SERVICE_OBJECTCLASS, Arrays.asList((String[]) objectClass));
+        } else if (servicePid instanceof String[]) {
+            properties.put(
+                    EventConstants.SERVICE_OBJECTCLASS, Arrays.asList((String[]) objectClass));
         }
 
         Event event = new Event(topic, properties);

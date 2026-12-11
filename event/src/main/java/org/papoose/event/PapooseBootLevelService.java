@@ -3,6 +3,12 @@
 
 package org.papoose.event;
 
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
+import org.osgi.service.event.EventAdmin;
+import org.papoose.core.Papoose;
+import org.papoose.event.util.Util;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
@@ -12,97 +18,96 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.ServiceRegistration;
-import org.osgi.service.event.EventAdmin;
-
-import org.papoose.core.Papoose;
-import org.papoose.event.util.Util;
-
-
 /**
  * Starts and stops the Event Admin service of a Papoose framework.
  *
- * <p>The framework properties that this class reads have the names of the
- * constants in this class.
+ * <p>The framework properties that this class reads have the names of the constants in this class.
  */
-public class PapooseBootLevelService
-{
-    private final static String CLASS_NAME = PapooseBootLevelService.class.getName();
+public class PapooseBootLevelService {
+    private static final String CLASS_NAME = PapooseBootLevelService.class.getName();
+
     /**
-     * If the value of this framework property is {@code true}, the service is a
-     * {@link SecureEventAdminServiceFactory}. The default is {@code false}.
+     * If the value of this framework property is {@code true}, the service is a {@link
+     * SecureEventAdminServiceFactory}. The default is {@code false}.
      */
-    public final static String EVENT_ADMIN_SERVICE_USE_SECURE = CLASS_NAME + ".useSecure";
+    public static final String EVENT_ADMIN_SERVICE_USE_SECURE = CLASS_NAME + ".useSecure";
+
     /**
-     * If this framework property has a value, the service uses the executor service
-     * of the framework. The service then ignores the pool size, keep alive and time
-     * unit properties. The value itself has no effect.
+     * If this framework property has a value, the service uses the executor service of the
+     * framework. The service then ignores the pool size, keep alive and time unit properties. The
+     * value itself has no effect.
      */
-    public final static String EVENT_ADMIN_SERVICE_USE_PAPOOSE_THREAD_POOL = CLASS_NAME + ".usePapooseThreadPool";
+    public static final String EVENT_ADMIN_SERVICE_USE_PAPOOSE_THREAD_POOL =
+            CLASS_NAME + ".usePapooseThreadPool";
+
     /**
-     * The framework property for the core size of the thread pool that calls event
-     * handlers. The default is 1.
+     * The framework property for the core size of the thread pool that calls event handlers. The
+     * default is 1.
      */
-    public final static String EVENT_ADMIN_SERVICE_CORE_POOL_SIZE = CLASS_NAME + ".corePoolSize";
+    public static final String EVENT_ADMIN_SERVICE_CORE_POOL_SIZE = CLASS_NAME + ".corePoolSize";
+
     /**
-     * The framework property for the maximum size of the thread pool that calls event
-     * handlers. The default is 5.
+     * The framework property for the maximum size of the thread pool that calls event handlers. The
+     * default is 5.
      */
-    public final static String EVENT_ADMIN_SERVICE_MAX_POOL_SIZE = CLASS_NAME + ".maximumPoolSize";
+    public static final String EVENT_ADMIN_SERVICE_MAX_POOL_SIZE = CLASS_NAME + ".maximumPoolSize";
+
     /**
-     * The framework property for the keep alive time of idle threads in the thread
-     * pool that calls event handlers. The default is 1.
+     * The framework property for the keep alive time of idle threads in the thread pool that calls
+     * event handlers. The default is 1.
      */
-    public final static String EVENT_ADMIN_SERVICE_KEEP_ALIVE_TIME = CLASS_NAME + ".keepAliveTime";
+    public static final String EVENT_ADMIN_SERVICE_KEEP_ALIVE_TIME = CLASS_NAME + ".keepAliveTime";
+
     /**
-     * The framework property for the unit of the keep alive time. The value is the
-     * name of a {@link TimeUnit} constant. The default is {@code SECONDS}.
+     * The framework property for the unit of the keep alive time. The value is the name of a {@link
+     * TimeUnit} constant. The default is {@code SECONDS}.
      */
-    public final static String EVENT_ADMIN_SERVICE_TIME_UNIT = CLASS_NAME + ".timeUnit";
+    public static final String EVENT_ADMIN_SERVICE_TIME_UNIT = CLASS_NAME + ".timeUnit";
+
     /**
-     * The framework property for the core size of the thread pool that runs the
-     * handler timeouts. The default is 1.
+     * The framework property for the core size of the thread pool that runs the handler timeouts.
+     * The default is 1.
      */
-    public final static String EVENT_ADMIN_SERVICE_SCHEDULE_CORE_POOL_SIZE = CLASS_NAME + ".scheduleCorePoolSize";
-    private final static Logger LOGGER = Logger.getLogger(CLASS_NAME);
+    public static final String EVENT_ADMIN_SERVICE_SCHEDULE_CORE_POOL_SIZE =
+            CLASS_NAME + ".scheduleCorePoolSize";
+
+    private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
     private volatile EventAdminServiceFactory eventAdminService;
     private volatile ServiceRegistration registration;
 
     /**
-     * Creates the Event Admin service and registers it in the system bundle context.
-     * If the service is already started, this method logs a warning and does nothing.
+     * Creates the Event Admin service and registers it in the system bundle context. If the service
+     * is already started, this method logs a warning and does nothing.
      *
      * @param papoose the framework that supplies the properties and the system bundle context
      * @throws IllegalArgumentException if {@code papoose} is {@code null}
      */
-    public void start(Papoose papoose)
-    {
+    public void start(Papoose papoose) {
         if (papoose == null) throw new IllegalArgumentException("Papoose instance is null");
 
-        if (eventAdminService != null)
-        {
+        if (eventAdminService != null) {
             LOGGER.log(Level.WARNING, "Event Admin service already started");
             return;
         }
 
         ExecutorService executor;
 
-        if (papoose.getProperty(EVENT_ADMIN_SERVICE_USE_PAPOOSE_THREAD_POOL) != null)
-        {
+        if (papoose.getProperty(EVENT_ADMIN_SERVICE_USE_PAPOOSE_THREAD_POOL) != null) {
             LOGGER.finest("Using Papoose's thread pool");
 
             executor = papoose.getExecutorService();
-        }
-        else
-        {
-            int corePoolSize = Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_CORE_POOL_SIZE), 1);
-            int maximumPoolSize = Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_MAX_POOL_SIZE), 5);
-            int keepAliveTime = Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_KEEP_ALIVE_TIME), 1);
-            TimeUnit unit = Util.parseTimeUnit(papoose.getProperty(EVENT_ADMIN_SERVICE_TIME_UNIT), TimeUnit.SECONDS);
+        } else {
+            int corePoolSize =
+                    Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_CORE_POOL_SIZE), 1);
+            int maximumPoolSize =
+                    Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_MAX_POOL_SIZE), 5);
+            int keepAliveTime =
+                    Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_KEEP_ALIVE_TIME), 1);
+            TimeUnit unit =
+                    Util.parseTimeUnit(
+                            papoose.getProperty(EVENT_ADMIN_SERVICE_TIME_UNIT), TimeUnit.SECONDS);
 
-            if (LOGGER.isLoggable(Level.FINEST))
-            {
+            if (LOGGER.isLoggable(Level.FINEST)) {
                 LOGGER.finest("Creating own thread pool");
                 LOGGER.finest("corePoolSize: " + corePoolSize);
                 LOGGER.finest("maximumPoolSize: " + maximumPoolSize);
@@ -110,39 +115,46 @@ public class PapooseBootLevelService
                 LOGGER.finest("unit: " + unit);
             }
 
-            executor = new ThreadPoolExecutor(corePoolSize, maximumPoolSize, keepAliveTime, unit, new LinkedBlockingQueue<>());
+            executor =
+                    new ThreadPoolExecutor(
+                            corePoolSize,
+                            maximumPoolSize,
+                            keepAliveTime,
+                            unit,
+                            new LinkedBlockingQueue<>());
         }
 
-        int scheduleCorePoolSize = Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_SCHEDULE_CORE_POOL_SIZE), 1);
+        int scheduleCorePoolSize =
+                Util.parseInt(papoose.getProperty(EVENT_ADMIN_SERVICE_SCHEDULE_CORE_POOL_SIZE), 1);
 
-        if (LOGGER.isLoggable(Level.FINEST)) LOGGER.finest("scheduleCorePoolSize: " + scheduleCorePoolSize);
+        if (LOGGER.isLoggable(Level.FINEST))
+            LOGGER.finest("scheduleCorePoolSize: " + scheduleCorePoolSize);
 
-        ScheduledExecutorService scheduledExecutor = new ScheduledThreadPoolExecutor(scheduleCorePoolSize);
+        ScheduledExecutorService scheduledExecutor =
+                new ScheduledThreadPoolExecutor(scheduleCorePoolSize);
 
         BundleContext bundleContext = papoose.getSystemBundleContext();
 
-        if (Util.parseBoolean(papoose.getProperty(EVENT_ADMIN_SERVICE_USE_SECURE), false))
-        {
-            eventAdminService = new SecureEventAdminServiceFactory(bundleContext, executor, scheduledExecutor);
-        }
-        else
-        {
-            eventAdminService = new EventAdminServiceFactory(bundleContext, executor, scheduledExecutor);
+        if (Util.parseBoolean(papoose.getProperty(EVENT_ADMIN_SERVICE_USE_SECURE), false)) {
+            eventAdminService =
+                    new SecureEventAdminServiceFactory(bundleContext, executor, scheduledExecutor);
+        } else {
+            eventAdminService =
+                    new EventAdminServiceFactory(bundleContext, executor, scheduledExecutor);
         }
 
         eventAdminService.start();
 
-        registration = bundleContext.registerService(EventAdmin.class.getName(), eventAdminService, null);
+        registration =
+                bundleContext.registerService(EventAdmin.class.getName(), eventAdminService, null);
     }
 
     /**
-     * Unregisters and stops the Event Admin service. If the service is already
-     * stopped, this method logs a warning and does nothing.
+     * Unregisters and stops the Event Admin service. If the service is already stopped, this method
+     * logs a warning and does nothing.
      */
-    public void stop()
-    {
-        if (eventAdminService == null)
-        {
+    public void stop() {
+        if (eventAdminService == null) {
             LOGGER.log(Level.WARNING, "Event Admin service already stopped");
             return;
         }

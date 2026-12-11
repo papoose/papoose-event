@@ -3,9 +3,6 @@
 
 package org.papoose.event;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ScheduledExecutorService;
-
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
@@ -13,13 +10,14 @@ import org.osgi.service.event.Event;
 import org.osgi.service.event.EventAdmin;
 import org.osgi.service.event.TopicPermission;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+
 /**
- * An {@link EventAdminServiceFactory} that delivers an event to a handler only if
- * the bundle of the handler has {@link TopicPermission#SUBSCRIBE} permission for
- * the event topic.
+ * An {@link EventAdminServiceFactory} that delivers an event to a handler only if the bundle of the
+ * handler has {@link TopicPermission#SUBSCRIBE} permission for the event topic.
  */
-public class SecureEventAdminServiceFactory extends EventAdminServiceFactory
-{
+public class SecureEventAdminServiceFactory extends EventAdminServiceFactory {
     /**
      * Creates a factory. Call {@link #start()} before the factory delivers events.
      *
@@ -28,41 +26,43 @@ public class SecureEventAdminServiceFactory extends EventAdminServiceFactory
      * @param scheduledExecutor the executor that runs the handler timeouts
      * @throws IllegalArgumentException if an argument is {@code null}
      */
-    public SecureEventAdminServiceFactory(BundleContext context, ExecutorService executor, ScheduledExecutorService scheduledExecutor)
-    {
+    public SecureEventAdminServiceFactory(
+            BundleContext context,
+            ExecutorService executor,
+            ScheduledExecutorService scheduledExecutor) {
         super(context, executor, scheduledExecutor);
     }
 
     @Override
-    public Object getService(final Bundle bundle, ServiceRegistration registration)
-    {
-        EventAdmin proxy = new EventAdmin()
-        {
-            public void postEvent(Event event)
-            {
-                bundle.hasPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
-                SecureEventAdminServiceFactory.this.postEvent(event);
-            }
+    public Object getService(final Bundle bundle, ServiceRegistration registration) {
+        EventAdmin proxy =
+                new EventAdmin() {
+                    public void postEvent(Event event) {
+                        bundle.hasPermission(
+                                new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
+                        SecureEventAdminServiceFactory.this.postEvent(event);
+                    }
 
-            public void sendEvent(Event event)
-            {
-                bundle.hasPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
-                SecureEventAdminServiceFactory.this.sendEvent(event);
-            }
-        };
+                    public void sendEvent(Event event) {
+                        bundle.hasPermission(
+                                new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
+                        SecureEventAdminServiceFactory.this.sendEvent(event);
+                    }
+                };
 
         return proxy;
     }
 
     @Override
-    public void ungetService(Bundle bundle, ServiceRegistration registration, Object service)
-    {
-    }
+    public void ungetService(Bundle bundle, ServiceRegistration registration, Object service) {}
 
     @Override
-    protected boolean permissionCheck(EventListener listener, Event event)
-    {
-        boolean result = listener.getReference().getBundle().hasPermission(new TopicPermission(event.getTopic(), TopicPermission.SUBSCRIBE));
+    protected boolean permissionCheck(EventListener listener, Event event) {
+        boolean result =
+                listener.getReference()
+                        .getBundle()
+                        .hasPermission(
+                                new TopicPermission(event.getTopic(), TopicPermission.SUBSCRIBE));
 
         return result;
     }

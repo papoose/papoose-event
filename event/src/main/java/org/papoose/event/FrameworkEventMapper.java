@@ -3,7 +3,12 @@
 
 package org.papoose.event;
 
-import javax.security.cert.X509Certificate;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkEvent;
+import org.osgi.framework.FrameworkListener;
+import org.osgi.service.event.Event;
+import org.osgi.service.event.EventConstants;
+
 import java.util.Dictionary;
 import java.util.HashSet;
 import java.util.Hashtable;
@@ -13,35 +18,26 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.osgi.framework.Bundle;
-import org.osgi.framework.FrameworkEvent;
-import org.osgi.framework.FrameworkListener;
-import org.osgi.service.event.Event;
-import org.osgi.service.event.EventConstants;
-
+import javax.security.cert.X509Certificate;
 
 /**
- * Posts each framework event as an Event Admin event. The event topic is
- * {@code org/osgi/framework/FrameworkEvent/} followed by the event type.
+ * Posts each framework event as an Event Admin event. The event topic is {@code
+ * org/osgi/framework/FrameworkEvent/} followed by the event type.
  */
-class FrameworkEventMapper implements FrameworkListener
-{
-    private final static String CLASS_NAME = FrameworkEventMapper.class.getName();
-    private final static Logger LOGGER = Logger.getLogger(CLASS_NAME);
+class FrameworkEventMapper implements FrameworkListener {
+    private static final String CLASS_NAME = FrameworkEventMapper.class.getName();
+    private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
     private final EventAdminServiceFactory eventAdmin;
 
-    FrameworkEventMapper(EventAdminServiceFactory eventAdmin)
-    {
+    FrameworkEventMapper(EventAdminServiceFactory eventAdmin) {
         assert eventAdmin != null;
 
         this.eventAdmin = eventAdmin;
     }
 
-    public void frameworkEvent(FrameworkEvent frameworkEvent)
-    {
+    public void frameworkEvent(FrameworkEvent frameworkEvent) {
         String topic;
-        switch (frameworkEvent.getType())
-        {
+        switch (frameworkEvent.getType()) {
             case FrameworkEvent.STARTED:
                 topic = "org/osgi/framework/FrameworkEvent/STARTED";
                 break;
@@ -69,37 +65,34 @@ class FrameworkEventMapper implements FrameworkListener
         properties.put(EventConstants.EVENT, frameworkEvent);
 
         Bundle bundle = frameworkEvent.getBundle();
-        if (bundle != null)
-        {
+        if (bundle != null) {
             properties.put(EventConstants.BUNDLE_ID, bundle.getBundleId());
-            if (bundle.getSymbolicName() != null) properties.put(EventConstants.BUNDLE_SYMBOLICNAME, bundle.getSymbolicName());
-            if (bundle.getVersion() != null) properties.put(EventConstants.BUNDLE_VERSION, bundle.getVersion());
+            if (bundle.getSymbolicName() != null)
+                properties.put(EventConstants.BUNDLE_SYMBOLICNAME, bundle.getSymbolicName());
+            if (bundle.getVersion() != null)
+                properties.put(EventConstants.BUNDLE_VERSION, bundle.getVersion());
             properties.put(EventConstants.BUNDLE, bundle);
 
-            Map<X509Certificate, List<X509Certificate>> certificates = bundle.getSignerCertificates(Bundle.SIGNERS_ALL);
-            if (certificates != null && !certificates.keySet().isEmpty())
-            {
+            Map<X509Certificate, List<X509Certificate>> certificates =
+                    bundle.getSignerCertificates(Bundle.SIGNERS_ALL);
+            if (certificates != null && !certificates.keySet().isEmpty()) {
                 Set<String> signers = new HashSet<>();
-                for (X509Certificate certificate : certificates.keySet())
-                {
+                for (X509Certificate certificate : certificates.keySet()) {
                     signers.add(certificate.getSubjectDN().getName());
                 }
-                if (signers.size() == 1)
-                {
+                if (signers.size() == 1) {
                     properties.put(EventConstants.BUNDLE_SIGNER, signers.iterator().next());
-                }
-                else
-                {
+                } else {
                     properties.put(EventConstants.BUNDLE_SIGNER, signers);
                 }
             }
         }
 
         Throwable throwable = frameworkEvent.getThrowable();
-        if (throwable != null)
-        {
+        if (throwable != null) {
             properties.put(EventConstants.EXCEPTION_CLASS, throwable.getClass().getName());
-            if (throwable.getMessage() != null) properties.put(EventConstants.EXCEPTION_MESSAGE, throwable.getMessage());
+            if (throwable.getMessage() != null)
+                properties.put(EventConstants.EXCEPTION_MESSAGE, throwable.getMessage());
             properties.put(EventConstants.EXCEPTION, throwable);
         }
 

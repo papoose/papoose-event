@@ -3,7 +3,12 @@
 
 package org.papoose.event;
 
-import javax.security.cert.X509Certificate;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleEvent;
+import org.osgi.framework.BundleListener;
+import org.osgi.service.event.Event;
+import org.osgi.service.event.EventConstants;
+
 import java.util.Dictionary;
 import java.util.HashSet;
 import java.util.Hashtable;
@@ -13,35 +18,26 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleEvent;
-import org.osgi.framework.BundleListener;
-import org.osgi.service.event.Event;
-import org.osgi.service.event.EventConstants;
-
+import javax.security.cert.X509Certificate;
 
 /**
- * Posts each bundle event as an Event Admin event. The event topic is
- * {@code org/osgi/framework/BundleEvent/} followed by the event type.
+ * Posts each bundle event as an Event Admin event. The event topic is {@code
+ * org/osgi/framework/BundleEvent/} followed by the event type.
  */
-class BundleEventMapper implements BundleListener
-{
-    private final static String CLASS_NAME = BundleEventMapper.class.getName();
-    private final static Logger LOGGER = Logger.getLogger(CLASS_NAME);
+class BundleEventMapper implements BundleListener {
+    private static final String CLASS_NAME = BundleEventMapper.class.getName();
+    private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
     private final EventAdminServiceFactory eventAdmin;
 
-    BundleEventMapper(EventAdminServiceFactory eventAdmin)
-    {
+    BundleEventMapper(EventAdminServiceFactory eventAdmin) {
         assert eventAdmin != null;
 
         this.eventAdmin = eventAdmin;
     }
 
-    public void bundleChanged(BundleEvent bundleEvent)
-    {
+    public void bundleChanged(BundleEvent bundleEvent) {
         String topic;
-        switch (bundleEvent.getType())
-        {
+        switch (bundleEvent.getType()) {
             case BundleEvent.INSTALLED:
                 topic = "org/osgi/framework/BundleEvent/INSTALLED";
                 break;
@@ -74,24 +70,22 @@ class BundleEventMapper implements BundleListener
         properties.put(EventConstants.EVENT, bundleEvent);
 
         properties.put(EventConstants.BUNDLE_ID, bundle.getBundleId());
-        if (bundle.getSymbolicName() != null) properties.put(EventConstants.BUNDLE_SYMBOLICNAME, bundle.getSymbolicName());
-        if (bundle.getVersion() != null) properties.put(EventConstants.BUNDLE_VERSION, bundle.getVersion());
+        if (bundle.getSymbolicName() != null)
+            properties.put(EventConstants.BUNDLE_SYMBOLICNAME, bundle.getSymbolicName());
+        if (bundle.getVersion() != null)
+            properties.put(EventConstants.BUNDLE_VERSION, bundle.getVersion());
         properties.put(EventConstants.BUNDLE, bundle);
 
-        Map<X509Certificate, List<X509Certificate>> certificates = bundle.getSignerCertificates(Bundle.SIGNERS_ALL);
-        if (certificates != null && !certificates.keySet().isEmpty())
-        {
+        Map<X509Certificate, List<X509Certificate>> certificates =
+                bundle.getSignerCertificates(Bundle.SIGNERS_ALL);
+        if (certificates != null && !certificates.keySet().isEmpty()) {
             Set<String> signers = new HashSet<>();
-            for (X509Certificate certificate : certificates.keySet())
-            {
+            for (X509Certificate certificate : certificates.keySet()) {
                 signers.add(certificate.getSubjectDN().getName());
             }
-            if (signers.size() == 1)
-            {
+            if (signers.size() == 1) {
                 properties.put(EventConstants.BUNDLE_SIGNER, signers.iterator().next());
-            }
-            else
-            {
+            } else {
                 properties.put(EventConstants.BUNDLE_SIGNER, signers);
             }
         }
