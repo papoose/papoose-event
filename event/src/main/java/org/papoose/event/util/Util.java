@@ -30,6 +30,7 @@ public class Util {
                 return Integer.parseInt(property.toString());
             }
         } catch (NumberFormatException ignore) {
+            // The property is not a number. The method returns the default value.
         }
 
         return defaultValue;
@@ -56,6 +57,7 @@ public class Util {
                 return TimeUnit.valueOf(property.toString());
             }
         } catch (IllegalArgumentException ignore) {
+            // The property is not a time unit name. The method returns the default value.
         }
 
         return defaultValue;
