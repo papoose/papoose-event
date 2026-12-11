@@ -373,13 +373,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
             Listeners lPtr = listeners;
 
             for (int i = 0; i < tokens.length - 1; i++) {
-                synchronized (lPtr.children) {
-                    Listeners check = lPtr.children.get(tokens[i]);
-                    if (check == null) {
-                        lPtr.children.put(tokens[i], check = new Listeners());
-                    }
-                    lPtr = check;
-                }
+                lPtr = lPtr.children.computeIfAbsent(tokens[i], key -> new Listeners());
             }
 
             String token = tokens[tokens.length - 1];
