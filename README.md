@@ -3,7 +3,6 @@ Papoose OSGi Event Admin Service
 <em>An OSGi Event Admin Service implementation.</em>
 
 [![Build](https://github.com/papoose/papoose-event/actions/workflows/build.yml/badge.svg)](https://github.com/papoose/papoose-event/actions/workflows/build.yml)
-[![Coverage Status](https://coveralls.io/repos/github/papoose/papoose-event/badge.svg?branch=master)](https://coveralls.io/github/papoose/papoose-event?branch=master)
 [![TCK](https://img.shields.io/endpoint?url=https://papoose.github.io/papoose-tck/papoose-event/tck.json)](https://github.com/papoose/papoose-tck/blob/gh-pages/papoose-event/STATUS.md)
 [![TCK + tests coverage](https://img.shields.io/endpoint?url=https://papoose.github.io/papoose-tck/papoose-event/coverage.json)](https://github.com/papoose/papoose-tck/blob/gh-pages/papoose-event/STATUS.md)
 
