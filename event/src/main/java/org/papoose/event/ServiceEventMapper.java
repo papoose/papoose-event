@@ -62,13 +62,8 @@ class ServiceEventMapper implements ServiceListener {
             properties.put(EventConstants.SERVICE_PID, Arrays.asList((String[]) servicePid));
         }
 
-        Object objectClass = reference.getProperty(Constants.OBJECTCLASS);
-        if (servicePid instanceof String) {
-            properties.put(EventConstants.SERVICE_OBJECTCLASS, objectClass);
-        } else if (servicePid instanceof String[]) {
-            properties.put(
-                    EventConstants.SERVICE_OBJECTCLASS, Arrays.asList((String[]) objectClass));
-        }
+        properties.put(
+                EventConstants.SERVICE_OBJECTCLASS, reference.getProperty(Constants.OBJECTCLASS));
 
         Event event = new Event(topic, properties);
 
