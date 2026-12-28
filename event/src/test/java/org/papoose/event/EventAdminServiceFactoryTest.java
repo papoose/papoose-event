@@ -3,16 +3,33 @@
 
 package org.papoose.event;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
 import org.junit.Test;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleEvent;
+import org.osgi.framework.BundleListener;
+import org.osgi.framework.Constants;
+import org.osgi.framework.FrameworkEvent;
+import org.osgi.framework.FrameworkListener;
+import org.osgi.framework.ServiceEvent;
+import org.osgi.framework.ServiceListener;
+import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Tests the lifecycle of {@link EventAdminServiceFactory} and the events that it delivers. */
@@ -20,6 +37,7 @@ public class EventAdminServiceFactoryTest {
     private final FakeFramework framework = new FakeFramework();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService scheduledExecutor = Executors.newScheduledThreadPool(1);
+    private final BlockingQueue<Event> events = new LinkedBlockingQueue<>();
     private final EventAdminServiceFactory factory =
             new EventAdminServiceFactory(framework.getContext(), executor, scheduledExecutor);
 
@@ -47,5 +65,126 @@ public class EventAdminServiceFactoryTest {
         factory.postEvent(new Event("a/b", Collections.emptyMap()));
 
         assertTrue(stopped.get());
+    }
+
+    @Test
+    public void testFrameworkEventIsPosted() throws Exception {
+        startWithHandler();
+
+        fireFrameworkEvent(framework.getFrameworkListeners());
+
+        assertEquals("org/osgi/framework/FrameworkEvent/STARTED", takeTopic());
+    }
+
+    @Test
+    public void testBundleEventIsPosted() throws Exception {
+        startWithHandler();
+
+        fireBundleEvent(framework.getBundleListeners());
+
+        assertEquals("org/osgi/framework/BundleEvent/STARTED", takeTopic());
+    }
+
+    @Test
+    public void testServiceEventIsPosted() throws Exception {
+        startWithHandler();
+
+        fireServiceEvent(framework.getServiceListeners());
+
+        assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
+    }
+
+    @Test
+    public void testStopRemovesListeners() {
+        factory.start();
+        assertEquals(1, framework.getFrameworkListeners().size());
+        assertEquals(1, framework.getBundleListeners().size());
+        assertFalse(framework.getServiceListeners().isEmpty());
+
+        factory.stop();
+
+        assertEquals(0, framework.getFrameworkListeners().size());
+        assertEquals(0, framework.getBundleListeners().size());
+        assertEquals(0, framework.getServiceListeners().size());
+    }
+
+    /** The framework can call a listener that it took from its list before the removal. */
+    @Test
+    public void testLateEventAfterStopIsIgnored() {
+        startWithHandler();
+        List<FrameworkListener> frameworkListeners = framework.getFrameworkListeners();
+        List<BundleListener> bundleListeners = framework.getBundleListeners();
+        List<ServiceListener> serviceListeners = framework.getServiceListeners();
+        assertEquals(1, frameworkListeners.size());
+        assertEquals(1, bundleListeners.size());
+
+        factory.stop();
+        executor.shutdown();
+        fireFrameworkEvent(frameworkListeners);
+        fireBundleEvent(bundleListeners);
+        fireServiceEvent(serviceListeners);
+
+        assertEquals(0, events.size());
+    }
+
+    /** A handler that registers a service gets the event of that registration. */
+    @Test(timeout = 10000)
+    public void testServiceEventFromHandler() throws Exception {
+        AtomicBoolean fired = new AtomicBoolean();
+        framework.addHandler(
+                "org/osgi/framework/*",
+                event -> {
+                    if (fired.compareAndSet(false, true)) {
+                        fireServiceEvent(framework.getServiceListeners());
+                    }
+                    events.add(event);
+                });
+        factory.start();
+
+        fireBundleEvent(framework.getBundleListeners());
+
+        assertEquals("org/osgi/framework/BundleEvent/STARTED", takeTopic());
+        assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        assertEquals(0, events.size());
+    }
+
+    private void startWithHandler() {
+        framework.addHandler("org/osgi/framework/*", events::add);
+        factory.start();
+    }
+
+    private String takeTopic() throws InterruptedException {
+        Event event = events.poll(5, TimeUnit.SECONDS);
+        assertNotNull("The handler got no event", event);
+
+        return event.getTopic();
+    }
+
+    private static void fireFrameworkEvent(List<FrameworkListener> listeners) {
+        Bundle bundle = FakeFramework.bundle(Collections.emptyMap());
+        FrameworkEvent event = new FrameworkEvent(FrameworkEvent.STARTED, bundle, null);
+        for (FrameworkListener listener : listeners) {
+            listener.frameworkEvent(event);
+        }
+    }
+
+    private static void fireBundleEvent(List<BundleListener> listeners) {
+        Bundle bundle = FakeFramework.bundle(Collections.emptyMap());
+        BundleEvent event = new BundleEvent(BundleEvent.STARTED, bundle);
+        for (BundleListener listener : listeners) {
+            listener.bundleChanged(event);
+        }
+    }
+
+    private static void fireServiceEvent(List<ServiceListener> listeners) {
+        Map<String, Object> properties =
+                Collections.singletonMap(Constants.OBJECTCLASS, new String[] {"a.Service"});
+        ServiceReference reference = FakeFramework.reference(properties);
+        ServiceEvent event = new ServiceEvent(ServiceEvent.REGISTERED, reference);
+        for (ServiceListener listener : listeners) {
+            listener.serviceChanged(event);
+        }
     }
 }

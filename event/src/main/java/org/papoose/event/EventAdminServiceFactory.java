@@ -5,12 +5,9 @@ package org.papoose.event;
 
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
-import org.osgi.framework.BundleListener;
 import org.osgi.framework.Filter;
-import org.osgi.framework.FrameworkListener;
 import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceFactory;
-import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.event.Event;
@@ -70,11 +67,8 @@ public class EventAdminServiceFactory implements ServiceFactory {
                 }
             };
     private final FrameworkEventMapper frameworkEventMapper = new FrameworkEventMapper(this);
-    private volatile ServiceRegistration frameworkServiceRegistration;
     private final BundleEventMapper bundleEventMapper = new BundleEventMapper(this);
-    private volatile ServiceRegistration bundleServiceRegistration;
     private final ServiceEventMapper serviceEventMapper = new ServiceEventMapper(this);
-    private volatile ServiceRegistration serviceServiceRegistration;
     private final Listeners listeners = new Listeners();
     private final Semaphore semaphore = new Semaphore(1);
     private final BundleContext context;
@@ -175,33 +169,26 @@ public class EventAdminServiceFactory implements ServiceFactory {
     }
 
     /**
-     * Starts to track event handlers and log services. Registers the listeners that post framework,
+     * Starts to track event handlers and log services. Adds the listeners that post framework,
      * bundle and service events.
      */
     public void start() {
         tracker.open();
         loggers.open();
 
-        frameworkServiceRegistration =
-                context.registerService(
-                        FrameworkListener.class.getName(), frameworkEventMapper, null);
-        bundleServiceRegistration =
-                context.registerService(BundleListener.class.getName(), bundleEventMapper, null);
-        serviceServiceRegistration =
-                context.registerService(ServiceListener.class.getName(), serviceEventMapper, null);
+        context.addFrameworkListener(frameworkEventMapper);
+        context.addBundleListener(bundleEventMapper);
+        context.addServiceListener(serviceEventMapper);
     }
 
     /**
-     * Unregisters the framework, bundle and service listeners. Closes the trackers of event
-     * handlers and log services.
+     * Removes the framework, bundle and service listeners. Closes the trackers of event handlers
+     * and log services.
      */
     public void stop() {
-        serviceServiceRegistration.unregister();
-        serviceServiceRegistration = null;
-        bundleServiceRegistration.unregister();
-        bundleServiceRegistration = null;
-        frameworkServiceRegistration.unregister();
-        frameworkServiceRegistration = null;
+        context.removeServiceListener(serviceEventMapper);
+        context.removeBundleListener(bundleEventMapper);
+        context.removeFrameworkListener(frameworkEventMapper);
 
         tracker.close();
         loggers.close();

@@ -5,10 +5,12 @@ package org.papoose.event;
 
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.BundleListener;
 import org.osgi.framework.Constants;
 import org.osgi.framework.Filter;
+import org.osgi.framework.FrameworkListener;
+import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
-import org.osgi.framework.ServiceRegistration;
 import org.osgi.framework.Version;
 import org.osgi.service.event.EventConstants;
 import org.osgi.service.event.EventHandler;
@@ -16,19 +18,42 @@ import org.osgi.service.event.EventHandler;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Creates framework objects for tests that run without a framework. */
 class FakeFramework {
     private final Map<ServiceReference, EventHandler> handlers = new LinkedHashMap<>();
+    private final List<FrameworkListener> frameworkListeners = new CopyOnWriteArrayList<>();
+    private final List<BundleListener> bundleListeners = new CopyOnWriteArrayList<>();
+    private final List<ServiceListener> serviceListeners = new CopyOnWriteArrayList<>();
     private final BundleContext context =
             proxy(
                     BundleContext.class,
                     (proxy, method, arguments) -> {
                         switch (method.getName()) {
+                            case "addFrameworkListener":
+                                frameworkListeners.add((FrameworkListener) arguments[0]);
+                                return null;
+                            case "removeFrameworkListener":
+                                frameworkListeners.remove(arguments[0]);
+                                return null;
+                            case "addBundleListener":
+                                bundleListeners.add((BundleListener) arguments[0]);
+                                return null;
+                            case "removeBundleListener":
+                                bundleListeners.remove(arguments[0]);
+                                return null;
+                            case "addServiceListener":
+                                serviceListeners.add((ServiceListener) arguments[0]);
+                                return null;
+                            case "removeServiceListener":
+                                serviceListeners.remove(arguments[0]);
+                                return null;
                             case "createFilter":
                                 return filter();
                             case "getService":
@@ -37,8 +62,6 @@ class FakeFramework {
                                 return EventHandler.class.getName().equals(arguments[0])
                                         ? handlers.keySet().toArray(new ServiceReference[0])
                                         : null;
-                            case "registerService":
-                                return proxy(ServiceRegistration.class, (p, m, a) -> null);
                             case "ungetService":
                                 return true;
                             default:
@@ -49,6 +72,21 @@ class FakeFramework {
 
     BundleContext getContext() {
         return context;
+    }
+
+    /** Returns the framework listeners that are active. The caller can keep the list. */
+    List<FrameworkListener> getFrameworkListeners() {
+        return new ArrayList<>(frameworkListeners);
+    }
+
+    /** Returns the bundle listeners that are active. The caller can keep the list. */
+    List<BundleListener> getBundleListeners() {
+        return new ArrayList<>(bundleListeners);
+    }
+
+    /** Returns the service listeners that are active. The caller can keep the list. */
+    List<ServiceListener> getServiceListeners() {
+        return new ArrayList<>(serviceListeners);
     }
 
     /**
