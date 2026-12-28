@@ -3,9 +3,9 @@
 
 package org.papoose.event;
 
+import org.osgi.framework.AllServiceListener;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceEvent;
-import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventConstants;
@@ -20,7 +20,7 @@ import java.util.logging.Logger;
  * Posts each service event as an Event Admin event. The event topic is {@code
  * org/osgi/framework/ServiceEvent/} followed by the event type.
  */
-class ServiceEventMapper implements ServiceListener {
+class ServiceEventMapper implements AllServiceListener {
     private static final String CLASS_NAME = ServiceEventMapper.class.getName();
     private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
     private final EventAdminServiceFactory eventAdmin;

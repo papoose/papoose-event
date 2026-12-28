@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
 import org.junit.Test;
+import org.osgi.framework.AllServiceListener;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleEvent;
 import org.osgi.framework.BundleListener;
@@ -90,6 +91,21 @@ public class EventAdminServiceFactoryTest {
         startWithHandler();
 
         fireServiceEvent(framework.getServiceListeners());
+
+        assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
+    }
+
+    /**
+     * The framework gives an event only to an {@link AllServiceListener} if the bundle of the
+     * listener has a different source for the package of the service.
+     */
+    @Test
+    public void testServiceEventFromOtherPackageSourceIsPosted() throws Exception {
+        startWithHandler();
+        List<ServiceListener> listeners = framework.getServiceListeners();
+        listeners.removeIf(listener -> !(listener instanceof AllServiceListener));
+
+        fireServiceEvent(listeners);
 
         assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
     }
