@@ -11,7 +11,6 @@ import org.papoose.event.util.Util;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -76,6 +75,13 @@ public class PapooseBootLevelService {
     private volatile ServiceRegistration registration;
 
     /**
+     * The pool that calls the event handlers, or {@code null} if it is the pool of the framework.
+     */
+    private volatile ThreadPoolExecutor ownExecutor;
+
+    private volatile ScheduledThreadPoolExecutor scheduledExecutor;
+
+    /**
      * Creates the Event Admin service and registers it in the system bundle context. If the service
      * is already started, this method logs a warning and does nothing.
      *
@@ -117,13 +123,14 @@ public class PapooseBootLevelService {
                 LOGGER.finest("unit: " + unit);
             }
 
-            executor =
+            ownExecutor =
                     new ThreadPoolExecutor(
                             corePoolSize,
                             maximumPoolSize,
                             keepAliveTime,
                             unit,
                             new LinkedBlockingQueue<>());
+            executor = ownExecutor;
         }
 
         int scheduleCorePoolSize =
@@ -133,8 +140,10 @@ public class PapooseBootLevelService {
             LOGGER.finest("scheduleCorePoolSize: " + scheduleCorePoolSize);
         }
 
-        ScheduledExecutorService scheduledExecutor =
-                new ScheduledThreadPoolExecutor(scheduleCorePoolSize);
+        scheduledExecutor = new ScheduledThreadPoolExecutor(scheduleCorePoolSize);
+
+        // A cancelled timeout that stays in the queue keeps a thread alive until its delay ends.
+        scheduledExecutor.setRemoveOnCancelPolicy(true);
 
         BundleContext bundleContext = papoose.getSystemBundleContext();
 
@@ -155,6 +164,9 @@ public class PapooseBootLevelService {
     /**
      * Unregisters and stops the Event Admin service. If the service is already stopped, this method
      * logs a warning and does nothing.
+     *
+     * <p>The service still delivers the events that it accepted before the stop. The threads that
+     * the service created end when they are idle. This method does not wait for them.
      */
     public void stop() {
         if (eventAdminService == null) {
@@ -167,5 +179,22 @@ public class PapooseBootLevelService {
 
         eventAdminService.stop();
         eventAdminService = null;
+
+        if (ownExecutor != null) {
+            endIdleThreads(ownExecutor);
+            ownExecutor = null;
+        }
+
+        endIdleThreads(scheduledExecutor);
+        scheduledExecutor = null;
+    }
+
+    /**
+     * Lets each thread of a pool end after it is idle for one second. The pool still accepts tasks:
+     * another thread can post an event during the stop, and a handler can have events in its queue.
+     */
+    private static void endIdleThreads(ThreadPoolExecutor executor) {
+        executor.setKeepAliveTime(1, TimeUnit.SECONDS);
+        executor.allowCoreThreadTimeOut(true);
     }
 }
