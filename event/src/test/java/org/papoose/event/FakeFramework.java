@@ -6,22 +6,84 @@ package org.papoose.event;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
+import org.osgi.framework.Filter;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.framework.Version;
+import org.osgi.service.event.EventConstants;
+import org.osgi.service.event.EventHandler;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.security.cert.X509Certificate;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /** Creates framework objects for tests that run without a framework. */
 class FakeFramework {
+    private final Map<ServiceReference, EventHandler> handlers = new LinkedHashMap<>();
     private final BundleContext context =
-            proxy(BundleContext.class, (proxy, method, arguments) -> null);
+            proxy(
+                    BundleContext.class,
+                    (proxy, method, arguments) -> {
+                        switch (method.getName()) {
+                            case "createFilter":
+                                return filter();
+                            case "getService":
+                                return handlers.get(arguments[0]);
+                            case "getServiceReferences":
+                                return EventHandler.class.getName().equals(arguments[0])
+                                        ? handlers.keySet().toArray(new ServiceReference[0])
+                                        : null;
+                            case "registerService":
+                                return proxy(ServiceRegistration.class, (p, m, a) -> null);
+                            case "ungetService":
+                                return true;
+                            default:
+                                return null;
+                        }
+                    });
+    private volatile Runnable filterAction = () -> {};
 
     BundleContext getContext() {
         return context;
+    }
+
+    /**
+     * Sets the action that each filter of this framework runs before it matches.
+     *
+     * @param filterAction the action to run
+     */
+    void setFilterAction(Runnable filterAction) {
+        this.filterAction = filterAction;
+    }
+
+    /**
+     * Adds an event handler service with an event filter. A service tracker finds the handler only
+     * if the tracker opens after this call.
+     *
+     * @param topic the event topic of the handler
+     * @param handler the event handler
+     */
+    void addHandler(String topic, EventHandler handler) {
+        Map<String, Object> properties = new HashMap<>();
+        properties.put(Constants.OBJECTCLASS, new String[] {EventHandler.class.getName()});
+        properties.put(EventConstants.EVENT_TOPIC, topic);
+        properties.put(EventConstants.EVENT_FILTER, "(a=b)");
+
+        handlers.put(reference(properties), handler);
+    }
+
+    private Filter filter() {
+        return proxy(
+                Filter.class,
+                (proxy, method, arguments) -> {
+                    filterAction.run();
+
+                    return true;
+                });
     }
 
     /**

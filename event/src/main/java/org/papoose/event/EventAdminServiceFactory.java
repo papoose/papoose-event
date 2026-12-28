@@ -378,18 +378,11 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
             String token = tokens[tokens.length - 1];
             if ("*".equals(token)) {
-                synchronized (lPtr.handlers) {
-                    lPtr.wildcards.add(listener);
-                }
+                lPtr.wildcards.add(listener);
             } else {
-                synchronized (lPtr.handlers) {
-                    Listeners check = lPtr.children.get(token);
-                    if (check == null) {
-                        lPtr.children.put(token, check = new Listeners());
-                    }
+                Listeners child = lPtr.children.computeIfAbsent(token, key -> new Listeners());
 
-                    check.handlers.add(listener);
-                }
+                child.handlers.add(listener);
             }
         }
     }
@@ -409,17 +402,11 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
             String token = tokens[tokens.length - 1];
             if ("*".equals(token)) {
-                synchronized (lPtr.handlers) {
-                    lPtr.wildcards.remove(listener);
-                }
+                lPtr.wildcards.remove(listener);
             } else {
-                synchronized (lPtr.handlers) {
-                    Listeners check = lPtr.children.get(token);
-                    if (check == null) {
-                        lPtr.children.put(token, check = new Listeners());
-                    }
-
-                    check.handlers.remove(listener);
+                Listeners child = lPtr.children.get(token);
+                if (child != null) {
+                    child.handlers.remove(listener);
                 }
             }
         }
@@ -548,8 +535,8 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
     private static class Listeners {
         private final Map<String, Listeners> children = new ConcurrentHashMap<>();
-        private final Set<EventListener> handlers = new HashSet<>();
-        private final Set<EventListener> wildcards = new HashSet<>();
+        private final Set<EventListener> handlers = ConcurrentHashMap.newKeySet();
+        private final Set<EventListener> wildcards = ConcurrentHashMap.newKeySet();
     }
 
     /**
