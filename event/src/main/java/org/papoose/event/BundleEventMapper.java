@@ -9,6 +9,7 @@ import org.osgi.framework.BundleListener;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventConstants;
 
+import java.security.cert.X509Certificate;
 import java.util.Dictionary;
 import java.util.HashSet;
 import java.util.Hashtable;
@@ -17,8 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-
-import javax.security.cert.X509Certificate;
 
 /**
  * Posts each bundle event as an Event Admin event. The event topic is {@code
