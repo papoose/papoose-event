@@ -15,7 +15,9 @@ import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * An {@link EventAdminServiceFactory} that delivers an event to a handler only if the bundle of the
- * handler has {@link TopicPermission#SUBSCRIBE} permission for the event topic.
+ * handler has {@link TopicPermission#SUBSCRIBE} permission for the event topic. The service throws
+ * a {@link SecurityException} if the bundle that got it does not have {@link
+ * TopicPermission#PUBLISH} permission for the event topic.
  */
 public class SecureEventAdminServiceFactory extends EventAdminServiceFactory {
     /**
@@ -38,14 +40,12 @@ public class SecureEventAdminServiceFactory extends EventAdminServiceFactory {
         EventAdmin proxy =
                 new EventAdmin() {
                     public void postEvent(Event event) {
-                        bundle.hasPermission(
-                                new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
+                        checkPublish(bundle, event);
                         SecureEventAdminServiceFactory.this.postEvent(event);
                     }
 
                     public void sendEvent(Event event) {
-                        bundle.hasPermission(
-                                new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
+                        checkPublish(bundle, event);
                         SecureEventAdminServiceFactory.this.sendEvent(event);
                     }
                 };
@@ -65,5 +65,14 @@ public class SecureEventAdminServiceFactory extends EventAdminServiceFactory {
                                 new TopicPermission(event.getTopic(), TopicPermission.SUBSCRIBE));
 
         return result;
+    }
+
+    private static void checkPublish(Bundle bundle, Event event) {
+        String topic = event.getTopic();
+        TopicPermission permission = new TopicPermission(topic, TopicPermission.PUBLISH);
+
+        if (!bundle.hasPermission(permission)) {
+            throw new SecurityException("Bundle " + bundle + " cannot publish to topic " + topic);
+        }
     }
 }
