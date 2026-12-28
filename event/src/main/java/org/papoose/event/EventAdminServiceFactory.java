@@ -219,8 +219,8 @@ public class EventAdminServiceFactory implements ServiceFactory {
         try {
             semaphore.acquire();
 
-            Set<EventListener> set = collectListeners(event);
             try {
+                Set<EventListener> set = collectListeners(event);
                 for (final EventListener listener : set) {
                     listener.executor.execute(new TimeoutRunnable(listener, event));
                 }
@@ -242,9 +242,11 @@ public class EventAdminServiceFactory implements ServiceFactory {
         try {
             semaphore.acquire();
 
-            Set<EventListener> set = collectListeners(event);
-            final CountDownLatch latch = new CountDownLatch(set.size());
+            Set<EventListener> set;
+            CountDownLatch latch;
             try {
+                set = collectListeners(event);
+                latch = new CountDownLatch(set.size());
                 if (!set.isEmpty()) {
                     for (final EventListener listener : set) {
                         executor.execute(new TimeoutRunnable(latch, listener, event));

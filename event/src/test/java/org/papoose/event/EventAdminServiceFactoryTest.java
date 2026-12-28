@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.junit.After;
 import org.junit.Test;
@@ -110,6 +111,36 @@ public class EventAdminServiceFactoryTest {
         assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
     }
 
+    @Test(timeout = 10000)
+    public void testPostAfterFailedPost() throws Exception {
+        failFirstFilter();
+        try {
+            factory.postEvent(new Event("org/osgi/framework/A", Collections.emptyMap()));
+            fail("The filter must fail");
+        } catch (IllegalStateException expected) {
+            // The filter throws this exception.
+        }
+
+        fireServiceEvent(framework.getServiceListeners());
+
+        assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
+    }
+
+    @Test(timeout = 10000)
+    public void testPostAfterFailedSend() throws Exception {
+        failFirstFilter();
+        try {
+            factory.sendEvent(new Event("org/osgi/framework/A", Collections.emptyMap()));
+            fail("The filter must fail");
+        } catch (IllegalStateException expected) {
+            // The filter throws this exception.
+        }
+
+        fireServiceEvent(framework.getServiceListeners());
+
+        assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
+    }
+
     @Test
     public void testStopRemovesListeners() {
         factory.start();
@@ -164,6 +195,17 @@ public class EventAdminServiceFactoryTest {
         executor.shutdown();
         assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
         assertEquals(0, events.size());
+    }
+
+    private void failFirstFilter() {
+        AtomicBoolean failed = new AtomicBoolean();
+        framework.setFilterAction(
+                () -> {
+                    if (failed.compareAndSet(false, true)) {
+                        throw new IllegalStateException();
+                    }
+                });
+        startWithHandler();
     }
 
     private void startWithHandler() {
