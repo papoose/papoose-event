@@ -111,6 +111,17 @@ public class EventAdminServiceFactoryTest {
         assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
     }
 
+    @Test
+    public void testServiceEventOnInterruptedThreadIsPosted() throws Exception {
+        startWithHandler();
+
+        Thread.currentThread().interrupt();
+        fireServiceEvent(framework.getServiceListeners());
+
+        assertTrue("The interrupt status is lost", Thread.interrupted());
+        assertEquals("org/osgi/framework/ServiceEvent/REGISTERED", takeTopic());
+    }
+
     @Test(timeout = 10000)
     public void testPostAfterFailedPost() throws Exception {
         failFirstFilter();

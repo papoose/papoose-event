@@ -216,20 +216,14 @@ public class EventAdminServiceFactory implements ServiceFactory {
             sm.checkPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
         }
 
+        semaphore.acquireUninterruptibly();
         try {
-            semaphore.acquire();
-
-            try {
-                Set<EventListener> set = collectListeners(event);
-                for (final EventListener listener : set) {
-                    listener.executor.execute(new TimeoutRunnable(listener, event));
-                }
-            } finally {
-                semaphore.release();
+            Set<EventListener> set = collectListeners(event);
+            for (final EventListener listener : set) {
+                listener.executor.execute(new TimeoutRunnable(listener, event));
             }
-        } catch (InterruptedException ie) {
-            LOGGER.log(Level.WARNING, "Wait interrupted", ie);
-            Thread.currentThread().interrupt();
+        } finally {
+            semaphore.release();
         }
     }
 
