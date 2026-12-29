@@ -5,6 +5,7 @@ package org.papoose.event;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -231,6 +232,55 @@ public class PapooseBootLevelServiceTest {
         service.stop();
 
         assertEquals(0, unregistering.getCount());
+        assertNull(context.getServiceReference(EventAdmin.class.getName()));
+    }
+
+    @Test
+    public void testRestartDuringStopDoesNothing() throws Exception {
+        start(event -> {});
+        CountDownLatch unregistering = new CountDownLatch(1);
+        papoose.getSystemBundleContext()
+                .addServiceListener(
+                        event -> {
+                            if (event.getType() == ServiceEvent.UNREGISTERING) {
+                                service.stop();
+                                service.start(papoose);
+                                unregistering.countDown();
+                            }
+                        });
+
+        service.stop();
+
+        assertEquals(0, unregistering.getCount());
+        assertUnregistered();
+    }
+
+    @Test
+    public void testStopDuringStartDoesNothing() throws Exception {
+        start(event -> {});
+        service.stop();
+        CountDownLatch registered = new CountDownLatch(1);
+        BundleContext context = papoose.getSystemBundleContext();
+        context.addServiceListener(
+                event -> {
+                    if (event.getType() == ServiceEvent.REGISTERED) {
+                        service.stop();
+                        registered.countDown();
+                    }
+                });
+
+        service.start(papoose);
+
+        assertEquals(0, registered.getCount());
+        assertNotNull(context.getServiceReference(EventAdmin.class.getName()));
+
+        service.stop();
+
+        assertUnregistered();
+    }
+
+    private void assertUnregistered() {
+        BundleContext context = papoose.getSystemBundleContext();
         assertNull(context.getServiceReference(EventAdmin.class.getName()));
     }
 

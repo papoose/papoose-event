@@ -14,6 +14,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -71,6 +72,10 @@ public class PapooseBootLevelService {
             CLASS_NAME + ".scheduleCorePoolSize";
 
     private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
+
+    /** The value is {@code true} while a start or a stop runs. */
+    private final AtomicBoolean changing = new AtomicBoolean();
+
     private volatile EventAdminServiceFactory eventAdminService;
     private volatile ServiceRegistration registration;
 
@@ -85,6 +90,8 @@ public class PapooseBootLevelService {
      * Creates the Event Admin service and registers it in the system bundle context. If the service
      * is already started, this method logs a warning and does nothing.
      *
+     * <p>If a different start or stop runs, this method logs a warning and does nothing.
+     *
      * @param papoose the framework that supplies the properties and the system bundle context
      * @throws IllegalArgumentException if {@code papoose} is {@code null}
      */
@@ -93,6 +100,19 @@ public class PapooseBootLevelService {
             throw new IllegalArgumentException("Papoose instance is null");
         }
 
+        if (!changing.compareAndSet(false, true)) {
+            LOGGER.log(Level.WARNING, "Event Admin service is starting or stopping");
+            return;
+        }
+
+        try {
+            doStart(papoose);
+        } finally {
+            changing.set(false);
+        }
+    }
+
+    private void doStart(Papoose papoose) {
         if (eventAdminService != null) {
             LOGGER.log(Level.WARNING, "Event Admin service already started");
             return;
@@ -168,6 +188,8 @@ public class PapooseBootLevelService {
      * <p>The service still delivers the events that it accepted before the stop. The threads that
      * the service created end when they are idle. This method does not wait for them.
      *
+     * <p>If a different start or stop runs, this method logs a warning and does nothing.
+     *
      * <p>If a step of the stop throws an exception, this method still does the other steps. It then
      * throws the first exception. The later exceptions are suppressed exceptions of the first one.
      * The caller can then start the service again.
@@ -175,6 +197,19 @@ public class PapooseBootLevelService {
      * @throws IllegalStateException if other code unregistered the service before the stop
      */
     public void stop() {
+        if (!changing.compareAndSet(false, true)) {
+            LOGGER.log(Level.WARNING, "Event Admin service is starting or stopping");
+            return;
+        }
+
+        try {
+            doStop();
+        } finally {
+            changing.set(false);
+        }
+    }
+
+    private void doStop() {
         EventAdminServiceFactory service = eventAdminService;
         if (service == null) {
             LOGGER.log(Level.WARNING, "Event Admin service already stopped");
@@ -191,8 +226,6 @@ public class PapooseBootLevelService {
         registration = null;
         ownExecutor = null;
         scheduledExecutor = null;
-
-        // A start call does nothing until this field is null. This field must be the last to clear.
         eventAdminService = null;
 
         if (executor != null) {
