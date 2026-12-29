@@ -220,8 +220,8 @@ public class PapooseBootLevelService {
         ThreadPoolExecutor executor = ownExecutor;
         ScheduledThreadPoolExecutor timeoutExecutor = scheduledExecutor;
 
-        Throwable failure = runStep(() -> serviceRegistration.unregister(), null);
-        failure = runStep(() -> service.stop(), failure);
+        Throwable failure = StopSteps.run(() -> serviceRegistration.unregister(), null);
+        failure = StopSteps.run(() -> service.stop(), failure);
 
         registration = null;
         ownExecutor = null;
@@ -234,37 +234,7 @@ public class PapooseBootLevelService {
 
         endIdleThreads(timeoutExecutor);
 
-        if (failure instanceof Error) {
-            throw (Error) failure;
-        }
-        if (failure != null) {
-            throw (RuntimeException) failure;
-        }
-    }
-
-    /**
-     * Runs a step and catches its exception.
-     *
-     * @param step the step
-     * @param failure the first exception of the earlier steps, or {@code null}
-     * @return the first exception of all steps until now, or {@code null}. A later exception is a
-     *     suppressed exception of the first one.
-     */
-    private static Throwable runStep(Runnable step, Throwable failure) {
-        try {
-            step.run();
-        } catch (RuntimeException | Error e) {
-            if (failure == null) {
-                return e;
-            }
-
-            // A Throwable cannot suppress itself.
-            if (e != failure) {
-                failure.addSuppressed(e);
-            }
-        }
-
-        return failure;
+        StopSteps.throwFailure(failure);
     }
 
     /**

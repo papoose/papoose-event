@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /** Creates framework objects for tests that run without a framework. */
 class FakeFramework {
@@ -31,11 +32,15 @@ class FakeFramework {
     private final List<FrameworkListener> frameworkListeners = new CopyOnWriteArrayList<>();
     private final List<BundleListener> bundleListeners = new CopyOnWriteArrayList<>();
     private final List<ServiceListener> serviceListeners = new CopyOnWriteArrayList<>();
+    private volatile Consumer<String> contextAction = name -> {};
     private final BundleContext context =
             proxy(
                     BundleContext.class,
                     (proxy, method, arguments) -> {
-                        switch (method.getName()) {
+                        String name = method.getName();
+                        contextAction.accept(name);
+
+                        switch (name) {
                             case "addFrameworkListener":
                                 frameworkListeners.add((FrameworkListener) arguments[0]);
                                 return null;
@@ -96,6 +101,16 @@ class FakeFramework {
      */
     void setFilterAction(Runnable filterAction) {
         this.filterAction = filterAction;
+    }
+
+    /**
+     * Sets the action that the bundle context runs before each method call. If the action throws an
+     * exception, the call has no other effect.
+     *
+     * @param contextAction the action to run, with the name of the method as its argument
+     */
+    void setContextAction(Consumer<String> contextAction) {
+        this.contextAction = contextAction;
     }
 
     /**

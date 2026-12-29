@@ -6,6 +6,8 @@ package org.papoose.event;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -23,6 +25,8 @@ import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +37,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Tests the lifecycle of {@link EventAdminServiceFactory} and the events that it delivers. */
 public class EventAdminServiceFactoryTest {
@@ -166,6 +171,119 @@ public class EventAdminServiceFactoryTest {
         assertEquals(0, framework.getServiceListeners().size());
     }
 
+    @Test
+    public void testStopRemovesOtherListenersIfServiceListenerStays() {
+        startWithHandler();
+        RuntimeException failure = new IllegalStateException();
+        failFirst("removeServiceListener", failure);
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, factory::stop);
+
+        assertSame(failure, thrown);
+        assertEquals(0, framework.getFrameworkListeners().size());
+        assertEquals(0, framework.getBundleListeners().size());
+        assertEquals(1, framework.getServiceListeners().size());
+    }
+
+    @Test
+    public void testStopRemovesOtherListenersIfBundleListenerStays() {
+        startWithHandler();
+        RuntimeException failure = new IllegalStateException();
+        failFirst("removeBundleListener", failure);
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, factory::stop);
+
+        assertSame(failure, thrown);
+        assertEquals(0, framework.getFrameworkListeners().size());
+        assertEquals(1, framework.getBundleListeners().size());
+        assertEquals(0, framework.getServiceListeners().size());
+    }
+
+    @Test
+    public void testStopClosesTrackersIfFrameworkListenerStays() {
+        startWithHandler();
+        RuntimeException failure = new IllegalStateException();
+        failFirst("removeFrameworkListener", failure);
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, factory::stop);
+
+        assertSame(failure, thrown);
+        assertEquals(1, framework.getFrameworkListeners().size());
+        assertEquals(0, framework.getBundleListeners().size());
+        assertEquals(0, framework.getServiceListeners().size());
+    }
+
+    /** An open service tracker has a service listener. */
+    @Test
+    public void testStopClosesLogTrackerIfHandlerReleaseFails() {
+        startWithHandler();
+        Error failure = new StackOverflowError();
+        failFirst("ungetService", failure);
+
+        Error thrown = assertThrows(Error.class, factory::stop);
+
+        assertSame(failure, thrown);
+        assertEquals(0, framework.getServiceListeners().size());
+    }
+
+    /** Each of the five steps of the stop removes one listener. */
+    @Test
+    public void testStopKeepsEachException() {
+        factory.start();
+        List<Throwable> failures = new ArrayList<>();
+        framework.setContextAction(
+                name -> {
+                    if (name.startsWith("remove")) {
+                        RuntimeException failure = new UnsupportedOperationException();
+                        failures.add(failure);
+                        throw failure;
+                    }
+                });
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, factory::stop);
+
+        assertEquals(5, failures.size());
+        assertSame(failures.get(0), thrown);
+        assertEquals(failures.subList(1, 5), Arrays.asList(thrown.getSuppressed()));
+    }
+
+    @Test
+    public void testStopThrowsErrorThatEachStepThrows() {
+        factory.start();
+        Error error = new Error();
+        AtomicInteger calls = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.startsWith("remove")) {
+                        calls.incrementAndGet();
+                        throw error;
+                    }
+                });
+
+        Error thrown = assertThrows(Error.class, factory::stop);
+
+        assertSame(error, thrown);
+        assertEquals(0, thrown.getSuppressed().length);
+        assertEquals(5, calls.get());
+    }
+
+    @Test
+    public void testHandlerGetsEventOnceAfterFailedStopAndNewStart() throws Exception {
+        startWithHandler();
+        failFirst("removeServiceListener", new IllegalStateException());
+        assertThrows(IllegalStateException.class, factory::stop);
+        EventAdminServiceFactory next =
+                new EventAdminServiceFactory(framework.getContext(), executor, scheduledExecutor);
+        next.start();
+
+        fireFrameworkEvent(framework.getFrameworkListeners());
+
+        assertEquals("org/osgi/framework/FrameworkEvent/STARTED", takeTopic());
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        assertEquals(0, events.size());
+    }
+
     /** The framework can call a listener that it took from its list before the removal. */
     @Test
     public void testLateEventAfterStopIsIgnored() {
@@ -206,6 +324,21 @@ public class EventAdminServiceFactoryTest {
         executor.shutdown();
         assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
         assertEquals(0, events.size());
+    }
+
+    /** Makes the first call of a bundle context method throw a {@code Throwable}. */
+    private void failFirst(String method, Throwable failure) {
+        AtomicBoolean failed = new AtomicBoolean();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals(method) && failed.compareAndSet(false, true)) {
+                        if (failure instanceof Error) {
+                            throw (Error) failure;
+                        }
+
+                        throw (RuntimeException) failure;
+                    }
+                });
     }
 
     private void failFirstFilter() {

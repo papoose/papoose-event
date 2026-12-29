@@ -184,14 +184,21 @@ public class EventAdminServiceFactory implements ServiceFactory {
     /**
      * Removes the framework, bundle and service listeners. Closes the trackers of event handlers
      * and log services.
+     *
+     * <p>If a step of the stop throws an exception, this method still does the other steps. It then
+     * throws the first exception. The later exceptions are suppressed exceptions of the first one.
      */
     public void stop() {
-        context.removeServiceListener(serviceEventMapper);
-        context.removeBundleListener(bundleEventMapper);
-        context.removeFrameworkListener(frameworkEventMapper);
+        Throwable failure =
+                StopSteps.run(() -> context.removeServiceListener(serviceEventMapper), null);
+        failure = StopSteps.run(() -> context.removeBundleListener(bundleEventMapper), failure);
+        failure =
+                StopSteps.run(() -> context.removeFrameworkListener(frameworkEventMapper), failure);
 
-        tracker.close();
-        loggers.close();
+        failure = StopSteps.run(() -> tracker.close(), failure);
+        failure = StopSteps.run(() -> loggers.close(), failure);
+
+        StopSteps.throwFailure(failure);
     }
 
     @Override
