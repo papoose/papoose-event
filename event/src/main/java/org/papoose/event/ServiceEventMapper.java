@@ -10,7 +10,9 @@ import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventConstants;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.logging.Level;
@@ -60,6 +62,9 @@ class ServiceEventMapper implements AllServiceListener {
             properties.put(EventConstants.SERVICE_PID, servicePid);
         } else if (servicePid instanceof String[]) {
             properties.put(EventConstants.SERVICE_PID, Arrays.asList((String[]) servicePid));
+        } else if (servicePid instanceof Collection) {
+            Collection<?> pids = (Collection<?>) servicePid;
+            properties.put(EventConstants.SERVICE_PID, new ArrayList<>(pids));
         }
 
         properties.put(

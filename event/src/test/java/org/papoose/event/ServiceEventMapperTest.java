@@ -15,7 +15,10 @@ import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventConstants;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Tests the topic and the properties of the events that {@link ServiceEventMapper} posts. */
@@ -47,6 +50,27 @@ public class ServiceEventMapperTest {
         Event event = post(ServiceEvent.REGISTERED, new String[] {"pid.1", "pid.2"});
 
         assertObjectClass(event);
+    }
+
+    @Test
+    public void testObjectClassWithCollectionPid() {
+        List<String> pids = Arrays.asList("pid.1", "pid.2");
+
+        Event event = post(ServiceEvent.REGISTERED, pids);
+
+        assertObjectClass(event);
+        assertEquals(pids, event.getProperty(EventConstants.SERVICE_PID));
+    }
+
+    @Test
+    public void testCollectionPidIsCopied() {
+        List<String> pids = new ArrayList<>(Arrays.asList("pid.1", "pid.2"));
+
+        Event event = post(ServiceEvent.REGISTERED, pids);
+        pids.clear();
+
+        List<String> expected = Arrays.asList("pid.1", "pid.2");
+        assertEquals(expected, event.getProperty(EventConstants.SERVICE_PID));
     }
 
     @Test
