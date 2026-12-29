@@ -24,6 +24,7 @@ import org.osgi.framework.ServiceEvent;
 import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
+import org.osgi.service.event.EventHandler;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,6 +32,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -284,6 +286,504 @@ public class EventAdminServiceFactoryTest {
         assertEquals(0, events.size());
     }
 
+    @Test
+    public void testStopReleasesEachHandlerIfOneReleaseFails() {
+        framework.addHandler("a/b", events::add);
+        framework.addHandler("a/*", events::add);
+        framework.addHandler("a/b", events::add);
+        factory.start();
+        AtomicInteger releases = new AtomicInteger();
+        Error failure = new StackOverflowError();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService") && releases.incrementAndGet() == 1) {
+                        throw failure;
+                    }
+                });
+
+        Error thrown = assertThrows(Error.class, factory::stop);
+
+        assertSame(failure, thrown);
+        assertEquals(0, thrown.getSuppressed().length);
+        assertEquals(3, releases.get());
+        assertEquals(0, countDeliveries());
+    }
+
+    @Test
+    public void testStopKeepsExceptionOfEachRelease() {
+        framework.addHandler("a/b", events::add);
+        framework.addHandler("a/*", events::add);
+        framework.addHandler("a/b", events::add);
+        factory.start();
+        List<Throwable> failures = new ArrayList<>();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService")) {
+                        Error failure = new StackOverflowError();
+                        failures.add(failure);
+                        throw failure;
+                    }
+                });
+
+        Error thrown = assertThrows(Error.class, factory::stop);
+
+        assertEquals(3, failures.size());
+        assertSame(failures.get(0), thrown);
+        assertEquals(failures.subList(1, 3), Arrays.asList(thrown.getSuppressed()));
+        assertEquals(0, countDeliveries());
+    }
+
+    /** The handler tracker removes its service listener before it releases the handlers. */
+    @Test
+    public void testStopReleasesHandlersIfListenerOfTrackerStays() {
+        framework.addHandler("a/b", events::add);
+        framework.addHandler("a/*", events::add);
+        factory.start();
+        AtomicInteger removals = new AtomicInteger();
+        AtomicInteger releases = new AtomicInteger();
+        RuntimeException failure = new UnsupportedOperationException();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("removeServiceListener") && removals.incrementAndGet() == 2) {
+                        throw failure;
+                    }
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                    }
+                });
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, factory::stop);
+
+        assertSame(failure, thrown);
+        assertEquals(2, releases.get());
+        assertEquals(0, countDeliveries());
+    }
+
+    @Test
+    public void testHandlerGetsEventOnceAfterFailedReleaseAndRestart() {
+        framework.addHandler("a/b", events::add);
+        framework.addHandler("a/*", events::add);
+        factory.start();
+        failFirst("ungetService", new StackOverflowError());
+        assertThrows(StackOverflowError.class, factory::stop);
+
+        factory.start();
+
+        assertEquals(2, countDeliveries());
+    }
+
+    @Test
+    public void testHandlerGetsEventOnceAfterFailedReleaseAndNewFactory() throws Exception {
+        startWithHandler();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService") || name.equals("removeFrameworkListener")) {
+                        throw new StackOverflowError();
+                    }
+                });
+        assertThrows(StackOverflowError.class, factory::stop);
+        EventAdminServiceFactory next =
+                new EventAdminServiceFactory(framework.getContext(), executor, scheduledExecutor);
+        next.start();
+        List<FrameworkListener> listeners = framework.getFrameworkListeners();
+        assertEquals(2, listeners.size());
+
+        fireFrameworkEvent(listeners);
+
+        assertEquals("org/osgi/framework/FrameworkEvent/STARTED", takeTopic());
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        assertEquals(0, events.size());
+    }
+
+    @Test
+    public void testHandlerRemovalWithFailedReleaseStopsDelivery() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        framework.addHandler("a/b", events::add);
+        factory.start();
+        assertEquals(2, countDeliveries());
+        Error failure = new StackOverflowError();
+        failFirst("ungetService", failure);
+
+        Error thrown =
+                assertThrows(
+                        Error.class, () -> fireHandlerEvent(ServiceEvent.UNREGISTERING, reference));
+
+        assertSame(failure, thrown);
+        assertEquals(1, countDeliveries());
+    }
+
+    @Test
+    public void testModifiedHandlerWithFailedReleaseStaysActive() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        factory.start();
+        Error failure = new StackOverflowError();
+        failFirst("ungetService", failure);
+
+        Error thrown =
+                assertThrows(Error.class, () -> fireHandlerEvent(ServiceEvent.MODIFIED, reference));
+
+        assertSame(failure, thrown);
+        assertEquals(1, countDeliveries());
+
+        fireHandlerEvent(ServiceEvent.UNREGISTERING, reference);
+
+        assertEquals(0, countDeliveries());
+    }
+
+    @Test
+    public void testStopReleasesModifiedHandlerIfReleaseFails() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        framework.addHandler("a/b", events::add);
+        factory.start();
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+        assertEquals(2, countDeliveries());
+        failFirst("ungetService", new StackOverflowError());
+
+        assertThrows(StackOverflowError.class, factory::stop);
+
+        assertEquals(0, countDeliveries());
+    }
+
+    /** The handler service leaves the framework while the factory gets it again. */
+    @Test
+    public void testHandlerRemovalDuringModificationStopsDelivery() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        factory.start();
+        AtomicInteger uses = new AtomicInteger(1);
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        fireHandlerEvent(ServiceEvent.UNREGISTERING, reference);
+                        uses.incrementAndGet();
+                    }
+                    if (name.equals("ungetService") && uses.get() > 0) {
+                        uses.decrementAndGet();
+                    }
+                });
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(0, countDeliveries());
+        assertEquals(0, uses.get());
+    }
+
+    /** The topic of the handler changes again while the factory gets the handler service. */
+    @Test
+    public void testLastOfOverlappingModificationsWins() {
+        ServiceReference reference = framework.addHandler("a/c", events::add);
+        factory.start();
+        AtomicInteger uses = new AtomicInteger(1);
+        AtomicBoolean changed = new AtomicBoolean();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        if (changed.compareAndSet(false, true)) {
+                            framework.setTopic(reference, "a/b");
+                            fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+                        }
+                        uses.incrementAndGet();
+                    }
+                    if (name.equals("ungetService") && uses.get() > 0) {
+                        uses.decrementAndGet();
+                    }
+                });
+        framework.setTopic(reference, "a/d");
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(1, countDeliveries());
+        assertEquals(1, uses.get());
+
+        fireHandlerEvent(ServiceEvent.UNREGISTERING, reference);
+
+        assertEquals(0, countDeliveries());
+        assertEquals(0, uses.get());
+    }
+
+    /** The last of two overlapping modifications sets an incorrect topic. */
+    @Test
+    public void testOverlappingModificationsKeepUseCount() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        AtomicInteger gets = new AtomicInteger();
+        AtomicInteger ungets = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService") && gets.incrementAndGet() == 2) {
+                        framework.setTopic(reference, "*/b");
+                        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+                    }
+                    if (name.equals("ungetService")) {
+                        ungets.incrementAndGet();
+                    }
+                });
+        factory.start();
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(0, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(3, gets.get());
+        assertEquals(3, ungets.get());
+    }
+
+    /** The first of two overlapping modifications finds no topic and does not get the service. */
+    @Test
+    public void testModificationWithoutTopicKeepsServiceOfLaterModification() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        factory.start();
+        AtomicInteger uses = new AtomicInteger(1);
+        AtomicBoolean changed = new AtomicBoolean();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        uses.incrementAndGet();
+                    }
+                    if (name.equals("ungetService")) {
+                        if (changed.compareAndSet(false, true)) {
+                            fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+                            framework.setTopic(reference, null);
+                        }
+                        uses.decrementAndGet();
+                    }
+                });
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(1, countDeliveries());
+        assertEquals(1, uses.get());
+
+        factory.stop();
+
+        assertEquals(0, uses.get());
+    }
+
+    @Test
+    public void testEarlierModificationStaysIfLaterOneFails() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        factory.start();
+        AtomicInteger gets = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        int get = gets.incrementAndGet();
+                        if (get == 1) {
+                            assertThrows(
+                                    StackOverflowError.class,
+                                    () -> fireHandlerEvent(ServiceEvent.MODIFIED, reference));
+                        }
+                        if (get == 2) {
+                            throw new StackOverflowError();
+                        }
+                    }
+                });
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(2, gets.get());
+        assertEquals(1, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(0, countDeliveries());
+    }
+
+    /** The framework gives no service object to a nested call for the same service. */
+    @Test
+    public void testEarlierModificationStaysIfLaterOneGetsNoService() {
+        EventHandler handler = events::add;
+        ServiceReference reference = framework.addHandler("a/b", handler);
+        factory.start();
+        AtomicBoolean nested = new AtomicBoolean();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService") && nested.compareAndSet(false, true)) {
+                        framework.setHandler(reference, null);
+                        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+                        framework.setHandler(reference, handler);
+                    }
+                });
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertTrue(nested.get());
+        assertEquals(1, countDeliveries());
+    }
+
+    /** A framework can increase the use count of a service and then return no service object. */
+    @Test
+    public void testGetWithoutServiceObjectKeepsUseCount() {
+        EventHandler handler = events::add;
+        ServiceReference reference = framework.addHandler("a/b", handler);
+        AtomicInteger uses = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        uses.incrementAndGet();
+                    }
+                    if (name.equals("ungetService")) {
+                        uses.decrementAndGet();
+                    }
+                });
+        framework.setHandler(reference, null);
+        factory.start();
+        assertEquals(0, uses.get());
+        framework.setHandler(reference, handler);
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+        assertEquals(1, uses.get());
+        framework.setHandler(reference, null);
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+        assertEquals(0, uses.get());
+        framework.setHandler(reference, handler);
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(1, uses.get());
+        assertEquals(1, countDeliveries());
+    }
+
+    @Test
+    public void testHandlerGetsEventDuringReleaseForModification() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        factory.start();
+        List<Integer> deliveries = new ArrayList<>();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService")) {
+                        deliveries.add(countDeliveries());
+                    }
+                });
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(Collections.singletonList(1), deliveries);
+        assertEquals(1, countDeliveries());
+    }
+
+    @Test
+    public void testStartDuringFailedStopKeepsHandlersOfNewStart() {
+        framework.addHandler("a/b", events::add);
+        framework.addHandler("a/*", events::add);
+        factory.start();
+        AtomicBoolean started = new AtomicBoolean();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService") && started.compareAndSet(false, true)) {
+                        factory.start();
+                        throw new StackOverflowError();
+                    }
+                });
+
+        assertThrows(StackOverflowError.class, factory::stop);
+
+        assertEquals(2, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(0, countDeliveries());
+    }
+
+    /** The stop finds a tracker that is not open. */
+    @Test
+    public void testStopAfterOverlappingStartReleasesHandler() {
+        framework.addHandler("a/b", events::add);
+        AtomicBoolean stopped = new AtomicBoolean();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("addServiceListener") && stopped.compareAndSet(false, true)) {
+                        factory.stop();
+                    }
+                });
+        factory.start();
+        assertTrue(stopped.get());
+        assertEquals(1, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(0, countDeliveries());
+        assertEquals(0, framework.getServiceListeners().size());
+    }
+
+    @Test
+    public void testStopAfterFailedOverlappingStartReleasesHandler() {
+        framework.addHandler("a/b", events::add);
+        framework.addHandler("a/b", events::add);
+        AtomicBoolean stopped = new AtomicBoolean();
+        AtomicInteger gets = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("addServiceListener") && stopped.compareAndSet(false, true)) {
+                        factory.stop();
+                    }
+                    if (name.equals("getService") && gets.incrementAndGet() == 2) {
+                        throw new StackOverflowError();
+                    }
+                });
+        assertThrows(StackOverflowError.class, factory::start);
+
+        factory.stop();
+
+        assertEquals(0, countDeliveries());
+        assertEquals(0, framework.getServiceListeners().size());
+    }
+
+    @Test(timeout = 10000)
+    public void testStopDuringReleaseOfModifiedHandlerStopsDelivery() throws Exception {
+        assertStopDuringModificationStopsDelivery("ungetService");
+    }
+
+    @Test(timeout = 10000)
+    public void testStopDuringGetOfModifiedHandlerStopsDelivery() throws Exception {
+        assertStopDuringModificationStopsDelivery("getService");
+    }
+
+    @Test
+    public void testStopWhileHandlerIsAddedReleasesHandlerOnce() {
+        framework.addHandler("a/b", events::add);
+        AtomicInteger releases = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        factory.stop();
+                    }
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                    }
+                });
+
+        factory.start();
+
+        assertEquals(1, releases.get());
+        assertEquals(0, countDeliveries());
+    }
+
+    @Test
+    public void testNormalRemovalAndStopReleaseEachHandlerOnce() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        framework.addHandler("a/b", events::add);
+        factory.start();
+        AtomicInteger releases = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                    }
+                });
+
+        fireHandlerEvent(ServiceEvent.UNREGISTERING, reference);
+
+        assertEquals(1, releases.get());
+        assertEquals(1, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(2, releases.get());
+        assertEquals(0, countDeliveries());
+    }
+
     /** The framework can call a listener that it took from its list before the removal. */
     @Test
     public void testLateEventAfterStopIsIgnored() {
@@ -326,6 +826,48 @@ public class EventAdminServiceFactoryTest {
         assertEquals(0, events.size());
     }
 
+    /** Stops the factory while a modification on a different thread is in a framework call. */
+    private void assertStopDuringModificationStopsDelivery(String method) throws Exception {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        factory.start();
+        AtomicInteger uses = new AtomicInteger(1);
+        AtomicBoolean blocked = new AtomicBoolean();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        framework.setContextAction(
+                name -> {
+                    if (name.equals(method) && blocked.compareAndSet(false, true)) {
+                        entered.countDown();
+                        try {
+                            resume.await();
+                        } catch (InterruptedException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+                    if (name.equals("getService")) {
+                        uses.incrementAndGet();
+                    }
+                    if (name.equals("ungetService")) {
+                        uses.decrementAndGet();
+                    }
+                });
+        Thread modification = new Thread(() -> fireHandlerEvent(ServiceEvent.MODIFIED, reference));
+        modification.start();
+        try {
+            entered.await();
+
+            factory.stop();
+
+            assertEquals(0, countDeliveries());
+        } finally {
+            resume.countDown();
+            modification.join();
+        }
+
+        assertEquals(0, countDeliveries());
+        assertEquals(0, uses.get());
+    }
+
     /** Makes the first call of a bundle context method throw a {@code Throwable}. */
     private void failFirst(String method, Throwable failure) {
         AtomicBoolean failed = new AtomicBoolean();
@@ -355,6 +897,22 @@ public class EventAdminServiceFactoryTest {
     private void startWithHandler() {
         framework.addHandler("org/osgi/framework/*", events::add);
         factory.start();
+    }
+
+    /** Sends an event with the topic {@code a/b} and returns the number of deliveries. */
+    private int countDeliveries() {
+        events.clear();
+        factory.sendEvent(new Event("a/b", Collections.emptyMap()));
+
+        return events.size();
+    }
+
+    /** Fires an event for a handler service to each active tracker of handler services. */
+    private void fireHandlerEvent(int type, ServiceReference reference) {
+        ServiceEvent event = new ServiceEvent(type, reference);
+        for (ServiceListener listener : framework.getHandlerListeners()) {
+            listener.serviceChanged(event);
+        }
     }
 
     private String takeTopic() throws InterruptedException {

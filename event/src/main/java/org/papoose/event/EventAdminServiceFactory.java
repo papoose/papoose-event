@@ -17,12 +17,13 @@ import org.osgi.service.event.EventHandler;
 import org.osgi.service.event.TopicPermission;
 import org.osgi.service.log.LogService;
 import org.osgi.util.tracker.ServiceTracker;
-import org.osgi.util.tracker.ServiceTrackerCustomizer;
 import org.papoose.event.util.LogServiceTracker;
 import org.papoose.event.util.SerialExecutor;
 
+import java.util.ArrayList;
 import java.util.Dictionary;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,7 +73,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
     private final Listeners listeners = new Listeners();
     private final Semaphore semaphore = new Semaphore(1);
     private final BundleContext context;
-    private final ServiceTracker tracker;
+    private final HandlerTracker tracker;
     private final ExecutorService executor;
     private final ScheduledExecutorService scheduledExecutor;
     private final LogServiceTracker loggers;
@@ -102,24 +103,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
         }
 
         this.context = context;
-        this.tracker =
-                new ServiceTracker(
-                        context,
-                        EventHandler.class.getName(),
-                        new ServiceTrackerCustomizer() {
-                            public Object addingService(ServiceReference reference) {
-                                return EventAdminServiceFactory.this.addingService(reference);
-                            }
-
-                            public void modifiedService(
-                                    ServiceReference reference, Object service) {
-                                EventAdminServiceFactory.this.modifiedService(reference, service);
-                            }
-
-                            public void removedService(ServiceReference reference, Object service) {
-                                EventAdminServiceFactory.this.removedService(reference, service);
-                            }
-                        });
+        this.tracker = new HandlerTracker();
         this.executor = executor;
         this.scheduledExecutor = scheduledExecutor;
         this.loggers = new LogServiceTracker(context);
@@ -187,6 +171,8 @@ public class EventAdminServiceFactory implements ServiceFactory {
      *
      * <p>If a step of the stop throws an exception, this method still does the other steps. It then
      * throws the first exception. The later exceptions are suppressed exceptions of the first one.
+     * The release of each event handler is a step. After the stop, the factory delivers no new
+     * events to the event handlers.
      */
     public void stop() {
         Throwable failure =
@@ -195,7 +181,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
         failure =
                 StopSteps.run(() -> context.removeFrameworkListener(frameworkEventMapper), failure);
 
-        failure = StopSteps.run(() -> tracker.close(), failure);
+        failure = tracker.close(failure);
         failure = StopSteps.run(() -> loggers.close(), failure);
 
         StopSteps.throwFailure(failure);
@@ -267,14 +253,12 @@ public class EventAdminServiceFactory implements ServiceFactory {
     }
 
     /**
-     * This service tracker customizer culls services that do not have an event topic or do not have
-     * the proper topic subscription permissions.
+     * Reads the event topics of a handler service.
      *
-     * @param reference The reference to the service being added to the <code>ServiceTracker</code>.
-     * @return The service object to be tracked for the specified referenced service or <code>null
-     *     </code> if the specified referenced service should not be tracked.
+     * @param reference the reference of the handler service
+     * @return the topics, or {@code null} if the service has no correct topic property
      */
-    private Object addingService(ServiceReference reference) {
+    private static String[] readTopics(ServiceReference reference) {
         Object test = reference.getProperty(EventConstants.EVENT_TOPIC);
         if (test == null) {
             LOGGER.finest("Reference does not contain event topic, ignoring");
@@ -282,19 +266,29 @@ public class EventAdminServiceFactory implements ServiceFactory {
             return null;
         }
 
-        String[] topics;
         if (test instanceof String) {
-            topics = new String[] {(String) test};
+            return new String[] {(String) test};
         } else if (test instanceof String[]) {
-            topics = (String[]) test;
+            return (String[]) test;
         } else {
             LOGGER.finest(
                     "Reference contains event topic that is not a String or String[], ignoring");
 
             return null;
         }
+    }
 
-        EventHandler service = (EventHandler) context.getService(reference);
+    /**
+     * Creates a listener for a handler service. If the topics or the filter are incorrect, or the
+     * handler has no permission for a topic, this method creates no listener.
+     *
+     * @param reference the reference of the handler service
+     * @param service the handler service
+     * @param topics the topics of the handler
+     * @return the new listener, or {@code null}
+     */
+    private EventListener createListener(
+            ServiceReference reference, EventHandler service, String[] topics) {
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) {
             for (String topic : topics) {
@@ -333,11 +327,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
         String filter = (String) reference.getProperty(EventConstants.EVENT_FILTER);
         try {
-            EventListener listener = new EventListener(paths, reference, service, filter);
-
-            add(listener);
-
-            return listener;
+            return new EventListener(paths, reference, service, filter);
         } catch (InvalidSyntaxException e) {
             loggers.log(
                     reference,
@@ -347,15 +337,6 @@ public class EventAdminServiceFactory implements ServiceFactory {
             LOGGER.finest("Service had an invalid filter " + filter + ", ignoring");
             return null;
         }
-    }
-
-    private void modifiedService(ServiceReference reference, Object service) {
-        removedService(reference, service);
-        addingService(reference);
-    }
-
-    private void removedService(ServiceReference reference, Object service) {
-        remove((EventListener) service);
     }
 
     private void add(EventListener listener) {
@@ -378,8 +359,11 @@ public class EventAdminServiceFactory implements ServiceFactory {
     }
 
     private void remove(EventListener listener) {
+        removeFromListeners(listener);
         context.ungetService(listener.reference);
+    }
 
+    private void removeFromListeners(EventListener listener) {
         for (String[] tokens : listener.paths) {
             Listeners lPtr = listeners;
 
@@ -520,6 +504,242 @@ public class EventAdminServiceFactory implements ServiceFactory {
         @Override
         public String toString() {
             return getClass().getName() + " [listener=" + listener + " event=" + event + "]";
+        }
+    }
+
+    /**
+     * Tracks the event handler services. The tracked object of a service is a {@link
+     * TrackedHandler}.
+     */
+    private class HandlerTracker extends ServiceTracker {
+        private final Set<TrackedHandler> handlers = ConcurrentHashMap.newKeySet();
+
+        /** The handlers to release after the close that runs on this thread, or no value. */
+        private final ThreadLocal<List<TrackedHandler>> closing = new ThreadLocal<>();
+
+        HandlerTracker() {
+            super(EventAdminServiceFactory.this.context, EventHandler.class.getName(), null);
+        }
+
+        @Override
+        public Object addingService(ServiceReference reference) {
+            String[] topics = readTopics(reference);
+            if (topics == null) {
+                return null;
+            }
+
+            TrackedHandler handler = new TrackedHandler(reference);
+            handlers.add(handler);
+
+            boolean accepted = false;
+            try {
+                accepted = handler.attach(topics, 0);
+            } finally {
+                if (!accepted) {
+                    handlers.remove(handler);
+                }
+            }
+
+            return accepted ? handler : null;
+        }
+
+        @Override
+        public void modifiedService(ServiceReference reference, Object service) {
+            ((TrackedHandler) service).modify();
+        }
+
+        @Override
+        public void removedService(ServiceReference reference, Object service) {
+            TrackedHandler handler = (TrackedHandler) service;
+            List<TrackedHandler> closed = closing.get();
+
+            if (closed == null) {
+                release(handler);
+            } else {
+                closed.add(handler);
+            }
+        }
+
+        /**
+         * Closes this tracker and releases each handler, even if a step throws an exception.
+         *
+         * @param failure the first exception of the earlier steps, or {@code null}
+         * @return the first exception of all steps until now, or {@code null}
+         */
+        Throwable close(Throwable failure) {
+            // If the framework keeps the service listener, close() can end before it removes the
+            // handlers.
+            List<TrackedHandler> closed = new ArrayList<>(handlers);
+
+            closing.set(closed);
+            Throwable first = StopSteps.run(() -> close(), failure);
+            closing.remove();
+
+            for (TrackedHandler handler : closed) {
+                first = StopSteps.run(() -> release(handler), first);
+            }
+
+            return first;
+        }
+
+        private void release(TrackedHandler handler) {
+            try {
+                handler.release();
+            } finally {
+                handlers.remove(handler);
+            }
+        }
+    }
+
+    /**
+     * An event handler service and its current listener. A change of {@code listeners} for this
+     * service occurs only while the thread holds the monitor of this object. The methods do not
+     * hold the monitor while they call the framework.
+     */
+    private class TrackedHandler {
+        private final ServiceReference reference;
+
+        /** The listener that gets the events, or {@code null}. */
+        private EventListener current;
+
+        /** True if this object must release the service. */
+        private boolean used;
+
+        private int modifications;
+
+        /** The number of the last modification that set the current listener. */
+        private int applied;
+
+        private boolean released;
+
+        TrackedHandler(ServiceReference reference) {
+            this.reference = reference;
+        }
+
+        /**
+         * Replaces the current listener. If the release of the service throws an exception, this
+         * method still adds the new listener, and then throws the exception. If modifications
+         * overlap, the result of the last one that does not fail stays. The old listener gets
+         * events until the release of the service ends.
+         */
+        void modify() {
+            EventListener old;
+            boolean wasUsed;
+            int modification;
+            synchronized (this) {
+                if (released) {
+                    return;
+                }
+
+                modifications++;
+                modification = modifications;
+                old = current;
+                wasUsed = used;
+                used = false;
+            }
+
+            Throwable failure = null;
+            if (wasUsed) {
+                failure = StopSteps.run(() -> context.ungetService(reference), null);
+            }
+
+            synchronized (this) {
+                if (current == old) {
+                    setCurrent(null);
+                }
+            }
+
+            failure = StopSteps.run(() -> replace(modification), failure);
+
+            StopSteps.throwFailure(failure);
+        }
+
+        private void replace(int modification) {
+            String[] topics = readTopics(reference);
+            if (topics == null) {
+                apply(null, false, modification);
+            } else {
+                attach(topics, modification);
+            }
+        }
+
+        /**
+         * Gets the service and adds a listener for it. After the release of the handler, or after
+         * the end of a later modification, this method adds no listener. It then releases the
+         * service.
+         *
+         * @param topics the topics of the handler
+         * @param modification the number of the modification, or 0 for a new handler
+         * @return {@code false} if the framework gives no service, or if the topics, the filter or
+         *     the permissions are incorrect
+         */
+        boolean attach(String[] topics, int modification) {
+            EventHandler service = (EventHandler) context.getService(reference);
+            if (service == null) {
+                // The framework can increase the use count before it returns null.
+                context.ungetService(reference);
+
+                return false;
+            }
+
+            EventListener listener;
+            try {
+                listener = createListener(reference, service, topics);
+            } catch (RuntimeException | Error e) {
+                StopSteps.run(() -> context.ungetService(reference), e);
+
+                throw e;
+            }
+
+            apply(listener, true, modification);
+
+            return listener != null;
+        }
+
+        private void apply(EventListener listener, boolean uses, int modification) {
+            boolean mustRelease;
+            synchronized (this) {
+                if (released || modification < applied) {
+                    mustRelease = uses;
+                } else {
+                    mustRelease = used;
+                    applied = modification;
+                    used = uses;
+                    setCurrent(listener);
+                }
+            }
+
+            if (mustRelease) {
+                context.ungetService(reference);
+            }
+        }
+
+        /** Replaces the current listener in {@code listeners}. The caller must hold the monitor. */
+        private void setCurrent(EventListener listener) {
+            if (current != null) {
+                removeFromListeners(current);
+            }
+
+            current = listener;
+
+            if (listener != null) {
+                add(listener);
+            }
+        }
+
+        /** Removes the current listener and releases the service. A second call has no effect. */
+        void release() {
+            boolean wasUsed;
+            synchronized (this) {
+                released = true;
+                wasUsed = used;
+                used = false;
+                setCurrent(null);
+            }
+
+            if (wasUsed) {
+                context.ungetService(reference);
+            }
         }
     }
 

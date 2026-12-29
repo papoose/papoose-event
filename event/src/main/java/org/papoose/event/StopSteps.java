@@ -4,8 +4,8 @@
 package org.papoose.event;
 
 /**
- * Runs the steps of a stop. Each step runs, even if an earlier step throws an exception. Call
- * {@link #run} for each step, and then call {@link #throwFailure}.
+ * Runs a sequence of steps, for example the steps of a stop. Each step runs, even if an earlier
+ * step throws an exception. Call {@link #run} for each step, and then call {@link #throwFailure}.
  */
 class StopSteps {
     /**

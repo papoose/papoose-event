@@ -28,10 +28,14 @@ import java.util.function.Consumer;
 
 /** Creates framework objects for tests that run without a framework. */
 class FakeFramework {
+    private static final String HANDLER_FILTER =
+            "(" + Constants.OBJECTCLASS + "=" + EventHandler.class.getName() + ")";
     private final Map<ServiceReference, EventHandler> handlers = new LinkedHashMap<>();
+    private final Map<ServiceReference, Map<String, Object>> handlerProperties = new HashMap<>();
     private final List<FrameworkListener> frameworkListeners = new CopyOnWriteArrayList<>();
     private final List<BundleListener> bundleListeners = new CopyOnWriteArrayList<>();
     private final List<ServiceListener> serviceListeners = new CopyOnWriteArrayList<>();
+    private final List<ServiceListener> handlerListeners = new CopyOnWriteArrayList<>();
     private volatile Consumer<String> contextAction = name -> {};
     private final BundleContext context =
             proxy(
@@ -55,9 +59,14 @@ class FakeFramework {
                                 return null;
                             case "addServiceListener":
                                 serviceListeners.add((ServiceListener) arguments[0]);
+                                if (arguments.length == 2 && HANDLER_FILTER.equals(arguments[1])) {
+                                    handlerListeners.add((ServiceListener) arguments[0]);
+                                }
+
                                 return null;
                             case "removeServiceListener":
                                 serviceListeners.remove(arguments[0]);
+                                handlerListeners.remove(arguments[0]);
                                 return null;
                             case "createFilter":
                                 return filter();
@@ -94,6 +103,11 @@ class FakeFramework {
         return new ArrayList<>(serviceListeners);
     }
 
+    /** Returns the active service listeners with a filter for event handler services. */
+    List<ServiceListener> getHandlerListeners() {
+        return new ArrayList<>(handlerListeners);
+    }
+
     /**
      * Sets the action that each filter of this framework runs before it matches.
      *
@@ -119,14 +133,39 @@ class FakeFramework {
      *
      * @param topic the event topic of the handler
      * @param handler the event handler
+     * @return the reference of the event handler service
      */
-    void addHandler(String topic, EventHandler handler) {
+    ServiceReference addHandler(String topic, EventHandler handler) {
         Map<String, Object> properties = new HashMap<>();
         properties.put(Constants.OBJECTCLASS, new String[] {EventHandler.class.getName()});
         properties.put(EventConstants.EVENT_TOPIC, topic);
         properties.put(EventConstants.EVENT_FILTER, "(a=b)");
 
-        handlers.put(reference(properties), handler);
+        ServiceReference reference = reference(properties);
+        handlers.put(reference, handler);
+        handlerProperties.put(reference, properties);
+
+        return reference;
+    }
+
+    /**
+     * Changes the service object of an event handler service. This method fires no service event.
+     *
+     * @param reference the reference of the event handler service
+     * @param handler the new event handler, or {@code null} for no service object
+     */
+    void setHandler(ServiceReference reference, EventHandler handler) {
+        handlers.put(reference, handler);
+    }
+
+    /**
+     * Changes the event topic of an event handler service. This method fires no service event.
+     *
+     * @param reference the reference of the event handler service
+     * @param topic the new event topic of the handler, or {@code null} for no topic
+     */
+    void setTopic(ServiceReference reference, String topic) {
+        handlerProperties.get(reference).put(EventConstants.EVENT_TOPIC, topic);
     }
 
     private Filter filter() {
