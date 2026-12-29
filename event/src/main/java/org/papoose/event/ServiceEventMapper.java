@@ -63,8 +63,13 @@ class ServiceEventMapper implements AllServiceListener {
         } else if (servicePid instanceof String[]) {
             properties.put(EventConstants.SERVICE_PID, Arrays.asList((String[]) servicePid));
         } else if (servicePid instanceof Collection) {
-            Collection<?> pids = (Collection<?>) servicePid;
-            properties.put(EventConstants.SERVICE_PID, new ArrayList<>(pids));
+            try {
+                Collection<?> pids = (Collection<?>) servicePid;
+                properties.put(EventConstants.SERVICE_PID, new ArrayList<>(pids));
+            } catch (RuntimeException e) {
+                // The service owner can change the collection during the copy.
+                LOGGER.log(Level.WARNING, "Unable to copy the service.pid of " + reference, e);
+            }
         }
 
         properties.put(

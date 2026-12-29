@@ -17,6 +17,7 @@ import org.osgi.service.event.EventConstants;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.ConcurrentModificationException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,22 @@ public class ServiceEventMapperTest {
 
         List<String> expected = Arrays.asList("pid.1", "pid.2");
         assertEquals(expected, event.getProperty(EventConstants.SERVICE_PID));
+    }
+
+    @Test
+    public void testEventIsPostedIfCollectionPidCannotBeCopied() {
+        List<String> pids =
+                new ArrayList<String>() {
+                    @Override
+                    public Object[] toArray() {
+                        throw new ConcurrentModificationException();
+                    }
+                };
+
+        Event event = post(ServiceEvent.REGISTERED, pids);
+
+        assertObjectClass(event);
+        assertNull(event.getProperty(EventConstants.SERVICE_PID));
     }
 
     @Test
