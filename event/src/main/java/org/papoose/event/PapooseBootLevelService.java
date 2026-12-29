@@ -167,26 +167,71 @@ public class PapooseBootLevelService {
      *
      * <p>The service still delivers the events that it accepted before the stop. The threads that
      * the service created end when they are idle. This method does not wait for them.
+     *
+     * <p>If a step of the stop throws an exception, this method still does the other steps. It then
+     * throws the first exception. The later exceptions are suppressed exceptions of the first one.
+     * The caller can then start the service again.
+     *
+     * @throws IllegalStateException if other code unregistered the service before the stop
      */
     public void stop() {
-        if (eventAdminService == null) {
+        EventAdminServiceFactory service = eventAdminService;
+        if (service == null) {
             LOGGER.log(Level.WARNING, "Event Admin service already stopped");
             return;
         }
 
-        registration.unregister();
-        registration = null;
+        ServiceRegistration serviceRegistration = registration;
+        ThreadPoolExecutor executor = ownExecutor;
+        ScheduledThreadPoolExecutor timeoutExecutor = scheduledExecutor;
 
-        eventAdminService.stop();
+        Throwable failure = runStep(() -> serviceRegistration.unregister(), null);
+        failure = runStep(() -> service.stop(), failure);
+
+        registration = null;
+        ownExecutor = null;
+        scheduledExecutor = null;
+
+        // A start call does nothing until this field is null. This field must be the last to clear.
         eventAdminService = null;
 
-        if (ownExecutor != null) {
-            endIdleThreads(ownExecutor);
-            ownExecutor = null;
+        if (executor != null) {
+            endIdleThreads(executor);
         }
 
-        endIdleThreads(scheduledExecutor);
-        scheduledExecutor = null;
+        endIdleThreads(timeoutExecutor);
+
+        if (failure instanceof Error) {
+            throw (Error) failure;
+        }
+        if (failure != null) {
+            throw (RuntimeException) failure;
+        }
+    }
+
+    /**
+     * Runs a step and catches its exception.
+     *
+     * @param step the step
+     * @param failure the first exception of the earlier steps, or {@code null}
+     * @return the first exception of all steps until now, or {@code null}. A later exception is a
+     *     suppressed exception of the first one.
+     */
+    private static Throwable runStep(Runnable step, Throwable failure) {
+        try {
+            step.run();
+        } catch (RuntimeException | Error e) {
+            if (failure == null) {
+                return e;
+            }
+
+            // A Throwable cannot suppress itself.
+            if (e != failure) {
+                failure.addSuppressed(e);
+            }
+        }
+
+        return failure;
     }
 
     /**

@@ -5,13 +5,18 @@ package org.papoose.event;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceEvent;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventAdmin;
 import org.osgi.service.event.EventConstants;
@@ -20,6 +25,7 @@ import org.papoose.core.Papoose;
 import org.papoose.core.spi.BundleStore;
 import org.papoose.core.spi.Store;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.Dictionary;
@@ -31,10 +37,11 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Tests the thread pools of {@link PapooseBootLevelService}. */
+/** Tests the thread pools and the stop of {@link PapooseBootLevelService}. */
 public class PapooseBootLevelServiceTest {
     private static final long JOIN_MILLIS = 10000;
 
@@ -115,6 +122,118 @@ public class PapooseBootLevelServiceTest {
         assertEquals(2, frameworkExecutor.getPoolSize());
     }
 
+    @Test
+    public void testFailedUnregisterEndsOwnThreads() throws Exception {
+        List<Event> events = new CopyOnWriteArrayList<>();
+        EventAdmin eventAdmin = start(events::add);
+        eventAdmin.sendEvent(event("a/b"));
+        Set<Thread> threads = newThreads();
+        assertEquals(2, threads.size());
+        unregisterEventAdmin();
+
+        assertThrows(IllegalStateException.class, service::stop);
+
+        assertAllEnd(threads);
+        assertRestarts(events);
+    }
+
+    @Test
+    public void testFailedUnregisterKeepsFrameworkThreadPool() throws Exception {
+        properties.setProperty(
+                PapooseBootLevelService.EVENT_ADMIN_SERVICE_USE_PAPOOSE_THREAD_POOL, "true");
+        List<Event> events = new CopyOnWriteArrayList<>();
+        EventAdmin eventAdmin = start(events::add);
+        eventAdmin.sendEvent(event("a/b"));
+        Set<Thread> threads = newThreads();
+        assertEquals(1, threads.size());
+        unregisterEventAdmin();
+
+        assertThrows(IllegalStateException.class, service::stop);
+
+        assertAllEnd(threads);
+        assertFalse(frameworkExecutor.isShutdown());
+        assertFalse(frameworkExecutor.allowsCoreThreadTimeOut());
+        assertEquals(2, frameworkExecutor.getPoolSize());
+        assertRestarts(events);
+    }
+
+    @Test
+    public void testFailedServiceStopEndsOwnThreads() throws Exception {
+        List<Event> events = new CopyOnWriteArrayList<>();
+        EventAdmin eventAdmin = start(events::add);
+        eventAdmin.sendEvent(event("a/b"));
+        Set<Thread> threads = newThreads();
+        RuntimeException stopFailure = new UnsupportedOperationException();
+        failServiceStop(stopFailure);
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, service::stop);
+
+        assertSame(stopFailure, thrown);
+        assertAllEnd(threads);
+        assertRestarts(events);
+    }
+
+    @Test
+    public void testStopKeepsEachException() throws Exception {
+        List<Event> events = new CopyOnWriteArrayList<>();
+        EventAdmin eventAdmin = start(events::add);
+        eventAdmin.sendEvent(event("a/b"));
+        Set<Thread> threads = newThreads();
+        RuntimeException stopFailure = new UnsupportedOperationException();
+        failServiceStop(stopFailure);
+        unregisterEventAdmin();
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, service::stop);
+
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(stopFailure, thrown.getSuppressed()[0]);
+        assertAllEnd(threads);
+        assertRestarts(events);
+    }
+
+    @Test
+    public void testStopEndsOwnThreadsIfStepsThrowSameError() throws Exception {
+        List<Event> events = new CopyOnWriteArrayList<>();
+        EventAdmin eventAdmin = start(events::add);
+        eventAdmin.sendEvent(event("a/b"));
+        Set<Thread> threads = newThreads();
+        Error error = new Error();
+        failServiceStop(error);
+        unregisterEventAdmin();
+        ServiceRegistration failing =
+                FakeFramework.proxy(
+                        ServiceRegistration.class,
+                        (proxy, method, arguments) -> {
+                            throw error;
+                        });
+        field("registration").set(service, failing);
+
+        Error thrown = assertThrows(Error.class, service::stop);
+
+        assertSame(error, thrown);
+        assertAllEnd(threads);
+        assertRestarts(events);
+    }
+
+    @Test
+    public void testStartDuringStopDoesNothing() throws Exception {
+        start(event -> {});
+        BundleContext context = papoose.getSystemBundleContext();
+        CountDownLatch unregistering = new CountDownLatch(1);
+        context.addServiceListener(
+                event -> {
+                    if (event.getType() == ServiceEvent.UNREGISTERING) {
+                        service.start(papoose);
+                        unregistering.countDown();
+                    }
+                });
+
+        service.stop();
+
+        assertEquals(0, unregistering.getCount());
+        assertNull(context.getServiceReference(EventAdmin.class.getName()));
+    }
+
     /** Starts the framework and the service, and registers a handler for the topic a/b. */
     private EventAdmin start(EventHandler handler) throws Exception {
         Store store = FakeFramework.proxy(Store.class, (proxy, method, arguments) -> empty(method));
@@ -128,9 +247,66 @@ public class PapooseBootLevelServiceTest {
 
         service.start(papoose);
 
+        return eventAdmin();
+    }
+
+    private EventAdmin eventAdmin() {
+        BundleContext context = papoose.getSystemBundleContext();
         ServiceReference reference = context.getServiceReference(EventAdmin.class.getName());
 
         return (EventAdmin) context.getService(reference);
+    }
+
+    /** Unregisters the Event Admin service. The next unregistration throws an exception. */
+    private void unregisterEventAdmin() throws Exception {
+        ServiceRegistration registration = (ServiceRegistration) field("registration").get(service);
+        registration.unregister();
+    }
+
+    /**
+     * Replaces the Event Admin service. The replacement stops the original service, and then throws
+     * an exception.
+     */
+    private void failServiceStop(Throwable failure) throws Exception {
+        Field field = field("eventAdminService");
+        EventAdminServiceFactory original = (EventAdminServiceFactory) field.get(service);
+        BundleContext context = papoose.getSystemBundleContext();
+        ScheduledThreadPoolExecutor unused = new ScheduledThreadPoolExecutor(0);
+        EventAdminServiceFactory failing =
+                new EventAdminServiceFactory(context, frameworkExecutor, unused) {
+                    @Override
+                    public void stop() {
+                        original.stop();
+
+                        if (failure instanceof Error) {
+                            throw (Error) failure;
+                        }
+
+                        throw (RuntimeException) failure;
+                    }
+                };
+        field.set(service, failing);
+    }
+
+    private static Field field(String name) throws NoSuchFieldException {
+        Field field = PapooseBootLevelService.class.getDeclaredField(name);
+        field.setAccessible(true);
+
+        return field;
+    }
+
+    /** Asserts that the stopped service starts, delivers one event and stops. */
+    private void assertRestarts(List<Event> events) throws Exception {
+        events.clear();
+        threadsBefore = Thread.getAllStackTraces().keySet();
+
+        service.start(papoose);
+        eventAdmin().sendEvent(event("a/b"));
+        Set<Thread> threads = newThreads();
+        service.stop();
+
+        assertEquals(1, events.size());
+        assertAllEnd(threads);
     }
 
     /** Returns the result of a store without bundles for a method of the store interfaces. */
