@@ -39,6 +39,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -46,8 +47,13 @@ import java.util.logging.Logger;
  * A service factory that gives each bundle an OSGi {@link EventAdmin} service.
  *
  * <p>The factory tracks {@link EventHandler} services. It delivers each event to each handler that
- * has a topic and a filter that match the event. The factory removes a handler that does not return
- * within the timeout. That handler gets no more events.
+ * has a topic and a filter that match the event.
+ *
+ * <p>The factory puts a handler on a blacklist if the handler does not return within the timeout.
+ * That handler gets no more events. The factory discards the events that wait for the handler. A
+ * change of the service properties does not remove the handler from the blacklist. The handler can
+ * get events again after a new registration of the service, or after a stop and a new start of the
+ * factory.
  *
  * <p>After {@link #start()}, the factory also posts each framework, bundle and service event as an
  * Event Admin event.
@@ -282,7 +288,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
                 latch = new CountDownLatch(set.size());
                 if (!set.isEmpty()) {
                     for (final EventListener listener : set) {
-                        executor.execute(new TimeoutRunnable(latch, listener, event));
+                        execute(new TimeoutRunnable(latch, listener, event));
                     }
                 }
             } finally {
@@ -295,6 +301,27 @@ public class EventAdminServiceFactory implements ServiceFactory {
         } catch (InterruptedException ie) {
             LOGGER.log(Level.WARNING, "Wait interrupted", ie);
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Gives a delivery of a sent event to the executor. If the handler is on the blacklist, this
+     * method discards the delivery.
+     */
+    private void execute(TimeoutRunnable delivery) {
+        TrackedHandler tracked = delivery.listener.tracked;
+        if (!tracked.addWaiting(delivery)) {
+            delivery.countDown();
+
+            return;
+        }
+
+        try {
+            executor.execute(delivery);
+        } catch (RuntimeException | Error e) {
+            tracked.removeWaiting(delivery);
+
+            throw e;
         }
     }
 
@@ -400,13 +427,14 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * Creates a listener for a handler service. If the topics or the filter are incorrect, or the
      * handler has no permission for a topic, this method creates no listener.
      *
-     * @param reference the reference of the handler service
+     * @param tracked the tracked handler of the service
      * @param service the handler service
      * @param topics the topics of the handler
      * @return the new listener, or {@code null}
      */
     private EventListener createListener(
-            ServiceReference reference, EventHandler service, String[] topics) {
+            TrackedHandler tracked, EventHandler service, String[] topics) {
+        ServiceReference reference = tracked.reference;
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) {
             for (String topic : topics) {
@@ -444,7 +472,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
         String filter = (String) reference.getProperty(EventConstants.EVENT_FILTER);
         try {
-            return new EventListener(paths, reference, service, filter);
+            return new EventListener(paths, tracked, service, filter);
         } catch (InvalidSyntaxException e) {
             String message = "Service had an invalid filter " + filter + ", ignoring";
             writeLogEntry(reference, message, e);
@@ -555,6 +583,11 @@ public class EventAdminServiceFactory implements ServiceFactory {
         /** True if the event is a log event, or if a log entry caused the event. */
         private final boolean fromLog;
 
+        /**
+         * True after the delivery ends or the timeout occurs. The first of the two sets the value.
+         */
+        private final AtomicBoolean ended = new AtomicBoolean();
+
         TimeoutRunnable(EventListener listener, Event event) {
             this(null, listener, event);
         }
@@ -574,15 +607,25 @@ public class EventAdminServiceFactory implements ServiceFactory {
         }
 
         private void deliver() {
-            ScheduledFuture<?> future = null;
-            try {
-                future =
-                        scheduledExecutor.schedule(
-                                () -> runWithCause(fromLog, this::removeSlowListener),
-                                timeout,
-                                timeUnit);
+            if (!listener.tracked.removeWaiting(this)) {
+                return;
+            }
 
-                listener.handleEvent(event);
+            ScheduledFuture<?> future = null;
+            boolean timedOut = false;
+            try {
+                try {
+                    // The timeout can occur even if schedule() throws an exception.
+                    future =
+                            scheduledExecutor.schedule(
+                                    () -> runWithCause(fromLog, this::removeSlowListener),
+                                    timeout,
+                                    timeUnit);
+
+                    listener.handleEvent(event);
+                } finally {
+                    timedOut = !ended.compareAndSet(false, true);
+                }
             } catch (RejectedExecutionException ree) {
                 String message = "Unable to schedule timeout for listener call, call skipped";
                 writeLogEntry(listener.reference, message, ree);
@@ -594,23 +637,37 @@ public class EventAdminServiceFactory implements ServiceFactory {
                 if (future != null) {
                     future.cancel(false);
                 }
-                if (latch != null) {
-                    latch.countDown();
+                if (!timedOut) {
+                    countDown();
                 }
             }
         }
 
+        private void countDown() {
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+
         /**
-         * Removes the listener, writes the log entries, and then releases the handler service. The
-         * log entry can cause a log event. The listener must not get that event.
+         * Puts the handler on the blacklist, ends the wait of the sender, writes the log entries,
+         * and then releases the handler service. If the delivery ended before the timeout, this
+         * method does nothing.
+         *
+         * <p>The log entry can cause a log event. The handler must not get that event.
          */
         private void removeSlowListener() {
-            removeFromListeners(listener);
+            if (!ended.compareAndSet(false, true)) {
+                return;
+            }
+
+            listener.tracked.blacklist();
+            countDown();
 
             writeLogEntry(listener.reference, "Listener timeout, will be blacklisted", null);
             LOGGER.warning("Listener timeout, " + listener.reference + " will be blacklisted");
 
-            context.ungetService(listener.reference);
+            listener.tracked.release();
         }
 
         @Override
@@ -729,23 +786,14 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * An event handler service and its current listener. The methods of this object change {@code
      * listeners} only while the thread holds the monitor of this object. The methods do not hold
      * the monitor while they call the framework.
-     *
-     * <p>A handler timeout does not use this object. It removes the listener from {@code listeners}
-     * without the monitor, and it releases the service.
      */
     private class TrackedHandler {
         private final ServiceReference reference;
 
-        /**
-         * The current listener, or {@code null}. After a timeout, this listener gets only the
-         * events that the factory accepted before the timeout.
-         */
+        /** The current listener, or {@code null}. */
         private EventListener current;
 
-        /**
-         * True if this object releases the service later. A timeout releases the service but does
-         * not change this value.
-         */
+        /** True if this object must release the service later. */
         private boolean used;
 
         private int modifications;
@@ -753,7 +801,14 @@ public class EventAdminServiceFactory implements ServiceFactory {
         /** The number of the last modification that set the current listener. */
         private int applied;
 
+        /** True after a release or a timeout. This object then adds no new listener. */
         private boolean released;
+
+        /** True after a timeout. The value does not change back to false. */
+        private boolean blacklisted;
+
+        /** The deliveries of sent events that did not start. */
+        private final Set<TimeoutRunnable> waiting = new HashSet<>();
 
         TrackedHandler(ServiceReference reference) {
             this.reference = reference;
@@ -762,7 +817,8 @@ public class EventAdminServiceFactory implements ServiceFactory {
         /**
          * Replaces the current listener. If the release of the service throws an exception, this
          * method still adds the new listener, and then throws the exception. If modifications
-         * overlap, the result of the last one that does not fail stays.
+         * overlap, the result of the last one that does not fail stays. After a timeout or a
+         * release of the handler, this method does nothing.
          *
          * <p>The old listener gets events until the release of the service ends. A different
          * modification, a stop, or a timeout can remove the old listener earlier.
@@ -809,9 +865,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
         }
 
         /**
-         * Gets the service and adds a listener for it. After the release of the handler, or after
-         * the end of a later modification, this method adds no listener. It then releases the
-         * service.
+         * Gets the service and adds a listener for it. After the release of the handler, after a
+         * timeout, or after the end of a later modification, this method adds no listener. It then
+         * releases the service.
          *
          * <p>If only the topics, the filter or the permissions are incorrect, this object keeps the
          * service. A later modification or {@link #release()} releases it.
@@ -832,7 +888,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
             EventListener listener;
             try {
-                listener = createListener(reference, (EventHandler) service, topics);
+                listener = createListener(this, (EventHandler) service, topics);
             } catch (RuntimeException | Error e) {
                 StopSteps.run(() -> context.ungetService(reference), e);
 
@@ -889,6 +945,48 @@ public class EventAdminServiceFactory implements ServiceFactory {
                 context.ungetService(reference);
             }
         }
+
+        /**
+         * Puts the handler on the blacklist, removes the current listener, and discards each
+         * delivery that waits. This method does not release the service. The caller must call
+         * {@link #release()} after it.
+         */
+        synchronized void blacklist() {
+            blacklisted = true;
+            released = true;
+            setCurrent(null);
+
+            waiting.forEach(TimeoutRunnable::countDown);
+            waiting.clear();
+        }
+
+        /**
+         * Adds a delivery that {@link #blacklist()} must discard if the delivery did not start.
+         *
+         * @param delivery the delivery of a sent event
+         * @return false if the handler is on the blacklist
+         */
+        synchronized boolean addWaiting(TimeoutRunnable delivery) {
+            if (blacklisted) {
+                return false;
+            }
+
+            waiting.add(delivery);
+
+            return true;
+        }
+
+        /**
+         * Removes a delivery before it starts. A delivery that does not wait has no effect.
+         *
+         * @param delivery the delivery of a sent event or of a posted event
+         * @return false if the handler is on the blacklist
+         */
+        synchronized boolean removeWaiting(TimeoutRunnable delivery) {
+            waiting.remove(delivery);
+
+            return !blacklisted;
+        }
     }
 
     private static class Listeners {
@@ -904,20 +1002,22 @@ public class EventAdminServiceFactory implements ServiceFactory {
     protected class EventListener implements EventHandler {
         private final Executor executor;
         private final String[][] paths;
+        private final TrackedHandler tracked;
         private final ServiceReference reference;
         private final EventHandler handler;
         private final Filter filter;
 
         private EventListener(
-                String[][] paths, ServiceReference reference, EventHandler handler, String filter)
+                String[][] paths, TrackedHandler tracked, EventHandler handler, String filter)
                 throws InvalidSyntaxException {
             assert paths != null;
-            assert reference != null;
+            assert tracked != null;
             assert handler != null;
 
             this.executor = new SerialExecutor(EventAdminServiceFactory.this.executor);
             this.paths = paths;
-            this.reference = reference;
+            this.tracked = tracked;
+            this.reference = tracked.reference;
             this.handler = handler;
             this.filter = (filter == null ? DEFAULT_FILTER : context.createFilter(filter));
         }
