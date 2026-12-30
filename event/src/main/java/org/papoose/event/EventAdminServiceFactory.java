@@ -210,6 +210,10 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * The release of each event handler is a step. After the stop, the factory delivers no new
      * events to the event handlers.
      *
+     * <p>The last statement does not apply to a handler that a different thread adds during the
+     * stop. That handler can get events for a short time after the stop. If the framework also
+     * keeps the service listener of the handler tracker, that handler can stay active.
+     *
      * <p>The stop discards the log entries that wait. A log service can still get the entry that
      * the log thread writes during the stop. If a log service blocks during the stop and a new
      * start, the later log services can get that old entry after the new start. A new start can
@@ -669,7 +673,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
         }
 
         /**
-         * Closes this tracker and releases each handler, even if a step throws an exception.
+         * Closes this tracker and releases each handler, even if a step throws an exception. If the
+         * framework keeps the service listener, this method does not release a handler that a
+         * different thread adds during the close.
          *
          * @param failure the first exception of the earlier steps, or {@code null}
          * @return the first exception of all steps until now, or {@code null}
@@ -700,17 +706,26 @@ public class EventAdminServiceFactory implements ServiceFactory {
     }
 
     /**
-     * An event handler service and its current listener. A change of {@code listeners} for this
-     * service occurs only while the thread holds the monitor of this object. The methods do not
-     * hold the monitor while they call the framework.
+     * An event handler service and its current listener. The methods of this object change {@code
+     * listeners} only while the thread holds the monitor of this object. The methods do not hold
+     * the monitor while they call the framework.
+     *
+     * <p>A handler timeout does not use this object. It removes the listener from {@code listeners}
+     * without the monitor, and it releases the service.
      */
     private class TrackedHandler {
         private final ServiceReference reference;
 
-        /** The listener that gets the events, or {@code null}. */
+        /**
+         * The current listener, or {@code null}. After a timeout, this listener gets only the
+         * events that the factory accepted before the timeout.
+         */
         private EventListener current;
 
-        /** True if this object must release the service. */
+        /**
+         * True if this object releases the service later. A timeout releases the service but does
+         * not change this value.
+         */
         private boolean used;
 
         private int modifications;
@@ -727,8 +742,10 @@ public class EventAdminServiceFactory implements ServiceFactory {
         /**
          * Replaces the current listener. If the release of the service throws an exception, this
          * method still adds the new listener, and then throws the exception. If modifications
-         * overlap, the result of the last one that does not fail stays. The old listener gets
-         * events until the release of the service ends.
+         * overlap, the result of the last one that does not fail stays.
+         *
+         * <p>The old listener gets events until the release of the service ends. A different
+         * modification, a stop, or a timeout can remove the old listener earlier.
          */
         void modify() {
             EventListener old;
