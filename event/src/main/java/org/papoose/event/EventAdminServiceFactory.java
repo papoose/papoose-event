@@ -643,16 +643,36 @@ public class EventAdminServiceFactory implements ServiceFactory {
             TrackedHandler handler = new TrackedHandler(reference);
             handlers.add(handler);
 
-            boolean accepted = false;
+            boolean accepted;
             try {
                 accepted = handler.attach(topics, 0);
-            } finally {
-                if (!accepted) {
-                    handlers.remove(handler);
-                }
+            } catch (RuntimeException | Error e) {
+                StopSteps.run(() -> release(handler), e);
+
+                throw e;
             }
 
-            return accepted ? handler : null;
+            if (!accepted) {
+                releaseRejected(handler);
+
+                return null;
+            }
+
+            return handler;
+        }
+
+        /**
+         * Releases a handler that the factory does not accept. If the release throws an exception,
+         * this method logs the exception.
+         */
+        private void releaseRejected(TrackedHandler handler) {
+            try {
+                release(handler);
+            } catch (RuntimeException | Error e) {
+                String message = "Unable to release a handler that is not accepted";
+                writeLogEntry(handler.reference, message, e);
+                LOGGER.log(Level.WARNING, message, e);
+            }
         }
 
         @Override
@@ -793,13 +813,16 @@ public class EventAdminServiceFactory implements ServiceFactory {
          * the end of a later modification, this method adds no listener. It then releases the
          * service.
          *
+         * <p>If only the topics, the filter or the permissions are incorrect, this object keeps the
+         * service. A later modification or {@link #release()} releases it.
+         *
          * @param topics the topics of the handler
          * @param modification the number of the modification, or 0 for a new handler
          * @return {@code false} if the framework gives no service, or if the topics, the filter or
          *     the permissions are incorrect
          */
         boolean attach(String[] topics, int modification) {
-            EventHandler service = (EventHandler) context.getService(reference);
+            Object service = context.getService(reference);
             if (service == null) {
                 // The framework can increase the use count before it returns null.
                 context.ungetService(reference);
@@ -809,7 +832,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
             EventListener listener;
             try {
-                listener = createListener(reference, service, topics);
+                listener = createListener(reference, (EventHandler) service, topics);
             } catch (RuntimeException | Error e) {
                 StopSteps.run(() -> context.ungetService(reference), e);
 

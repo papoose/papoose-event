@@ -36,7 +36,7 @@ class FakeFramework {
 
     private static final String HANDLER_FILTER =
             "(" + Constants.OBJECTCLASS + "=" + EventHandler.class.getName() + ")";
-    private final Map<ServiceReference, EventHandler> handlers = new LinkedHashMap<>();
+    private final Map<ServiceReference, Object> handlers = new LinkedHashMap<>();
     private final Map<ServiceReference, Map<String, Object>> handlerProperties = new HashMap<>();
     private final Map<ServiceReference, Object> logServices = new LinkedHashMap<>();
     private final List<FrameworkListener> frameworkListeners = new CopyOnWriteArrayList<>();
@@ -195,9 +195,10 @@ class FakeFramework {
      * Changes the service object of an event handler service. This method fires no service event.
      *
      * @param reference the reference of the event handler service
-     * @param handler the new event handler, or {@code null} for no service object
+     * @param handler the new event handler, an object of a different type, or {@code null} for no
+     *     service object
      */
-    void setHandler(ServiceReference reference, EventHandler handler) {
+    void setHandler(ServiceReference reference, Object handler) {
         handlers.put(reference, handler);
     }
 

@@ -10,6 +10,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeNoException;
 
 import org.junit.After;
 import org.junit.Test;
@@ -26,6 +27,7 @@ import org.osgi.framework.ServiceReference;
 import org.osgi.service.event.Event;
 import org.osgi.service.event.EventHandler;
 
+import java.security.Permission;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -765,6 +767,178 @@ public class EventAdminServiceFactoryTest {
     }
 
     @Test
+    public void testHandlerWithIncorrectTopicIsReleasedOnce() {
+        framework.addHandler("*/b", events::add);
+
+        assertStartReleasesHandlerOnce();
+    }
+
+    @Test
+    public void testHandlerWithInvalidFilterIsReleasedOnce() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        framework.setFilter(reference, FakeFramework.INVALID_FILTER);
+
+        assertStartReleasesHandlerOnce();
+    }
+
+    /**
+     * The security manager permits each action of the test. The protection domain of the handler
+     * has no permission for the topic.
+     */
+    @Test
+    public void testHandlerWithoutPermissionIsReleasedOnce() {
+        framework.addHandler("a/b", events::add);
+        SecurityManager previous = System.getSecurityManager();
+        SecurityManager permissive =
+                new SecurityManager() {
+                    @Override
+                    public void checkPermission(Permission permission) {}
+                };
+        try {
+            System.setSecurityManager(permissive);
+        } catch (UnsupportedOperationException e) {
+            assumeNoException("The JDK does not permit a security manager", e);
+        }
+        try {
+            assertStartReleasesHandlerOnce();
+        } finally {
+            System.setSecurityManager(previous);
+        }
+    }
+
+    @Test
+    public void testStopWhileIncorrectHandlerIsAddedReleasesHandlerOnce() {
+        framework.addHandler("*/b", events::add);
+        AtomicInteger releases = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        factory.stop();
+                    }
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                    }
+                });
+
+        factory.start();
+
+        assertEquals(1, releases.get());
+    }
+
+    @Test
+    public void testStartContinuesIfReleaseOfIncorrectHandlerFails() {
+        framework.addHandler("*/b", events::add);
+        framework.addHandler("a/b", events::add);
+        AtomicInteger releases = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService") && releases.incrementAndGet() == 1) {
+                        throw new StackOverflowError();
+                    }
+                });
+
+        factory.start();
+
+        assertEquals(1, releases.get());
+        assertEquals(1, countDeliveries());
+        assertEquals(1, framework.getFrameworkListeners().size());
+
+        factory.stop();
+
+        assertEquals(2, releases.get());
+    }
+
+    @Test
+    public void testExceptionAfterGetStaysIfReleaseFails() {
+        framework.addHandler("a/b", events::add);
+        AtomicInteger releases = new AtomicInteger();
+        Error failure = new StackOverflowError();
+        RuntimeException releaseFailure = new IllegalStateException();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("createFilter")) {
+                        throw failure;
+                    }
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                        throw releaseFailure;
+                    }
+                });
+
+        Error thrown = assertThrows(Error.class, factory::start);
+
+        assertSame(failure, thrown);
+        assertEquals(
+                Collections.singletonList(releaseFailure), Arrays.asList(thrown.getSuppressed()));
+
+        factory.stop();
+
+        assertEquals(1, releases.get());
+    }
+
+    @Test
+    public void testHandlerOfDifferentTypeIsReleasedOnce() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        framework.setHandler(reference, new Object());
+        AtomicInteger releases = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                    }
+                });
+
+        assertThrows(ClassCastException.class, factory::start);
+
+        assertEquals(1, releases.get());
+
+        factory.stop();
+
+        assertEquals(1, releases.get());
+    }
+
+    @Test
+    public void testCorrectionOfIncorrectHandlerStartsDelivery() {
+        ServiceReference reference = framework.addHandler("*/b", events::add);
+        AtomicInteger uses = countUses();
+        factory.start();
+        assertEquals(0, uses.get());
+        framework.setTopic(reference, "a/b");
+
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+
+        assertEquals(1, uses.get());
+        assertEquals(1, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(0, uses.get());
+    }
+
+    @Test
+    public void testHandlerThatBecomesIncorrectKeepsUseCount() {
+        ServiceReference reference = framework.addHandler("a/b", events::add);
+        AtomicInteger uses = countUses();
+        factory.start();
+        assertEquals(1, uses.get());
+        framework.setTopic(reference, "*/b");
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+        assertEquals(0, countDeliveries());
+        framework.setTopic(reference, "a/b");
+        framework.setFilter(reference, FakeFramework.INVALID_FILTER);
+        fireHandlerEvent(ServiceEvent.MODIFIED, reference);
+        assertEquals(0, countDeliveries());
+
+        fireHandlerEvent(ServiceEvent.UNREGISTERING, reference);
+
+        assertEquals(0, uses.get());
+
+        factory.stop();
+
+        assertEquals(0, uses.get());
+    }
+
+    @Test
     public void testNormalRemovalAndStopReleaseEachHandlerOnce() {
         ServiceReference reference = framework.addHandler("a/b", events::add);
         framework.addHandler("a/b", events::add);
@@ -870,6 +1044,51 @@ public class EventAdminServiceFactoryTest {
 
         assertEquals(0, countDeliveries());
         assertEquals(0, uses.get());
+    }
+
+    /**
+     * Asserts that a start gets and releases the only handler one time, and that the handler gets
+     * no event. Also asserts that the subsequent stop does not release the handler again.
+     */
+    private void assertStartReleasesHandlerOnce() {
+        AtomicInteger gets = new AtomicInteger();
+        AtomicInteger releases = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        gets.incrementAndGet();
+                    }
+                    if (name.equals("ungetService")) {
+                        releases.incrementAndGet();
+                    }
+                });
+
+        factory.start();
+
+        assertEquals(1, gets.get());
+        assertEquals(1, releases.get());
+        assertEquals(0, countDeliveries());
+
+        factory.stop();
+
+        assertEquals(1, gets.get());
+        assertEquals(1, releases.get());
+    }
+
+    /** Returns the use count of all services. The count can become less than 0. */
+    private AtomicInteger countUses() {
+        AtomicInteger uses = new AtomicInteger();
+        framework.setContextAction(
+                name -> {
+                    if (name.equals("getService")) {
+                        uses.incrementAndGet();
+                    }
+                    if (name.equals("ungetService")) {
+                        uses.decrementAndGet();
+                    }
+                });
+
+        return uses;
     }
 
     /** Makes the first call of a bundle context method throw a {@code Throwable}. */
