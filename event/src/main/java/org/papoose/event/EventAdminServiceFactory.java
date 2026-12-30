@@ -255,6 +255,13 @@ public class EventAdminServiceFactory implements ServiceFactory {
     @Override
     public void ungetService(Bundle bundle, ServiceRegistration registration, Object service) {}
 
+    /**
+     * Posts an event to each handler. If the executor rejects a delivery, the other handlers still
+     * get the event. This method then throws the first exception. The later exceptions are
+     * suppressed exceptions of the first one.
+     *
+     * @param event the event
+     */
     void postEvent(final Event event) {
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) {
@@ -264,20 +271,34 @@ public class EventAdminServiceFactory implements ServiceFactory {
         semaphore.acquireUninterruptibly();
         try {
             Set<EventListener> set = collectListeners(event);
+            Throwable failure = null;
             for (final EventListener listener : set) {
-                listener.executor.execute(new TimeoutRunnable(listener, event));
+                TimeoutRunnable delivery = new TimeoutRunnable(listener, event);
+                failure = StopSteps.run(() -> listener.executor.execute(delivery), failure);
             }
+
+            StopSteps.throwFailure(failure);
         } finally {
             semaphore.release();
         }
     }
 
+    /**
+     * Sends an event to each handler and waits for the end of each delivery.
+     *
+     * <p>If the executor rejects a delivery, the other handlers still get the event. This method
+     * then throws the first exception and does not wait for the deliveries. The later exceptions
+     * are suppressed exceptions of the first one.
+     *
+     * @param event the event
+     */
     void sendEvent(final Event event) {
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) {
             sm.checkPermission(new TopicPermission(event.getTopic(), TopicPermission.PUBLISH));
         }
 
+        Throwable failure = null;
         try {
             semaphore.acquire();
 
@@ -288,20 +309,23 @@ public class EventAdminServiceFactory implements ServiceFactory {
                 latch = new CountDownLatch(set.size());
                 if (!set.isEmpty()) {
                     for (final EventListener listener : set) {
-                        execute(new TimeoutRunnable(latch, listener, event));
+                        TimeoutRunnable delivery = new TimeoutRunnable(latch, listener, event);
+                        failure = StopSteps.run(() -> execute(delivery), failure);
                     }
                 }
             } finally {
                 semaphore.release();
             }
 
-            if (!set.isEmpty()) {
+            if (!set.isEmpty() && failure == null) {
                 latch.await();
             }
         } catch (InterruptedException ie) {
             LOGGER.log(Level.WARNING, "Wait interrupted", ie);
             Thread.currentThread().interrupt();
         }
+
+        StopSteps.throwFailure(failure);
     }
 
     /**
