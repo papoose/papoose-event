@@ -20,6 +20,8 @@ import org.osgi.util.tracker.ServiceTracker;
 import org.papoose.event.util.LogServiceTracker;
 import org.papoose.event.util.SerialExecutor;
 
+import java.security.AccessController;
+import java.security.PrivilegedAction;
 import java.util.ArrayList;
 import java.util.Dictionary;
 import java.util.HashSet;
@@ -30,10 +32,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -47,10 +51,39 @@ import java.util.logging.Logger;
  *
  * <p>After {@link #start()}, the factory also posts each framework, bundle and service event as an
  * Event Admin event.
+ *
+ * <p>The factory writes its log entries to each {@link LogService} on a separate thread. That
+ * thread ends when it is idle. If one of these actions causes a log entry, the factory does not
+ * write that entry to a log service:
+ *
+ * <ul>
+ *   <li>The delivery of a log event. The topic of a log event starts with {@code
+ *       org/osgi/service/log/LogEntry/}.
+ *   <li>An action of a handler on the thread that delivers a log event to it.
+ *   <li>An action of a log service on the thread that writes a log entry to it.
+ *   <li>The delivery of an event that such an action posts or sends.
+ * </ul>
+ *
+ * <p>The factory does not find the cause of an action on a different thread. An endless loop can
+ * occur if each log entry causes such an action, and that action causes a new log entry. For
+ * example, a log listener can post an event to a handler that fails. An endless loop can also occur
+ * if a log service gets the records of {@code java.util.logging}.
+ *
+ * <p>While a log service blocks, the other log services get no entries. If {@value
+ * #MAX_LOG_ENTRIES} entries wait, the factory discards each new entry.
  */
 public class EventAdminServiceFactory implements ServiceFactory {
     private static final String CLASS_NAME = EventAdminServiceFactory.class.getName();
     private static final Logger LOGGER = Logger.getLogger(CLASS_NAME);
+
+    /** The maximum number of log entries that wait for the log services. */
+    static final int MAX_LOG_ENTRIES = 1000;
+
+    private static final String LOG_EVENT_PREFIX = "org/osgi/service/log/LogEntry/";
+
+    /** True while the current thread does work that a log entry caused, in any factory. */
+    private static final ThreadLocal<Boolean> CAUSED_BY_LOG = ThreadLocal.withInitial(() -> false);
+
     private static final Filter DEFAULT_FILTER =
             new Filter() {
                 public boolean match(ServiceReference serviceReference) {
@@ -77,6 +110,8 @@ public class EventAdminServiceFactory implements ServiceFactory {
     private final ExecutorService executor;
     private final ScheduledExecutorService scheduledExecutor;
     private final LogServiceTracker loggers;
+    private final ThreadPoolExecutor logExecutor = createLogExecutor();
+
     private volatile int timeout = 60;
     private volatile TimeUnit timeUnit = TimeUnit.SECONDS;
 
@@ -157,8 +192,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * bundle and service events.
      */
     public void start() {
-        tracker.open();
+        // The handler tracker can write log entries while it opens.
         loggers.open();
+        tracker.open();
 
         context.addFrameworkListener(frameworkEventMapper);
         context.addBundleListener(bundleEventMapper);
@@ -173,6 +209,11 @@ public class EventAdminServiceFactory implements ServiceFactory {
      * throws the first exception. The later exceptions are suppressed exceptions of the first one.
      * The release of each event handler is a step. After the stop, the factory delivers no new
      * events to the event handlers.
+     *
+     * <p>The stop discards the log entries that wait. A log service can still get the entry that
+     * the log thread writes during the stop. If a log service blocks during the stop and a new
+     * start, the later log services can get that old entry after the new start. A new start can
+     * also write an entry that a different thread adds during the stop.
      */
     public void stop() {
         Throwable failure =
@@ -183,6 +224,7 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
         failure = tracker.close(failure);
         failure = StopSteps.run(() -> loggers.close(), failure);
+        logExecutor.getQueue().clear();
 
         StopSteps.throwFailure(failure);
     }
@@ -252,6 +294,78 @@ public class EventAdminServiceFactory implements ServiceFactory {
         }
     }
 
+    private static ThreadPoolExecutor createLogExecutor() {
+        ThreadPoolExecutor logExecutor =
+                new ThreadPoolExecutor(
+                        1,
+                        1,
+                        1,
+                        TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<>(MAX_LOG_ENTRIES),
+                        EventAdminServiceFactory::createLogThread,
+                        (task, pool) -> LOGGER.warning("Too many log entries, entry discarded"));
+        logExecutor.allowCoreThreadTimeOut(true);
+
+        return logExecutor;
+    }
+
+    /**
+     * Creates the thread for log entries. A new thread inherits the access control context of the
+     * code that creates it. This method removes the callers from that context.
+     */
+    private static Thread createLogThread(Runnable task) {
+        PrivilegedAction<Thread> creation =
+                () -> {
+                    Thread thread = new Thread(task, "Event Admin log");
+                    thread.setDaemon(true);
+
+                    return thread;
+                };
+
+        return AccessController.doPrivileged(creation);
+    }
+
+    /**
+     * Writes a warning to the log services on the thread for log entries. If a log entry caused the
+     * work of the current thread, or if there is no log service, this method does nothing.
+     *
+     * <p>A log service can wait for the delivery of an event. The threads that deliver events and
+     * the threads that run timeouts must not call a log service.
+     *
+     * @param reference the reference of the handler service that the entry is about
+     * @param message the message
+     * @param exception the exception, or {@code null}
+     */
+    private void writeLogEntry(ServiceReference reference, String message, Throwable exception) {
+        if (CAUSED_BY_LOG.get() || loggers.size() == 0) {
+            return;
+        }
+
+        Runnable entry = () -> loggers.log(reference, LogService.LOG_WARNING, message, exception);
+        try {
+            logExecutor.execute(() -> runWithCause(true, entry));
+        } catch (RuntimeException | Error e) {
+            // The JVM or the security manager can refuse a new thread.
+            LOGGER.log(Level.WARNING, "Unable to write to the log services", e);
+        }
+    }
+
+    /**
+     * Runs a task on the current thread with a given value of {@link #CAUSED_BY_LOG}.
+     *
+     * @param log true if a log entry caused the task
+     * @param task the task
+     */
+    private void runWithCause(boolean log, Runnable task) {
+        boolean previous = CAUSED_BY_LOG.get();
+        CAUSED_BY_LOG.set(log);
+        try {
+            task.run();
+        } finally {
+            CAUSED_BY_LOG.set(previous);
+        }
+    }
+
     /**
      * Reads the event topics of a handler service.
      *
@@ -312,11 +426,10 @@ public class EventAdminServiceFactory implements ServiceFactory {
 
             for (int j = 0; j < paths[i].length - 1; j++) {
                 if ("*".equals(paths[i][j])) {
-                    loggers.log(
-                            reference,
-                            LogService.LOG_WARNING,
-                            "Service has an ill formatted topic " + topics[i] + ", ignoring");
-                    LOGGER.finest("Service has an ill formatted topic " + topics[i] + ", ignoring");
+                    String message =
+                            "Service has an ill formatted topic " + topics[i] + ", ignoring";
+                    writeLogEntry(reference, message, null);
+                    LOGGER.finest(message);
 
                     return null;
                 }
@@ -329,12 +442,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
         try {
             return new EventListener(paths, reference, service, filter);
         } catch (InvalidSyntaxException e) {
-            loggers.log(
-                    reference,
-                    LogService.LOG_WARNING,
-                    "Service had an invalid filter " + filter + ", ignoring",
-                    e);
-            LOGGER.finest("Service had an invalid filter " + filter + ", ignoring");
+            String message = "Service had an invalid filter " + filter + ", ignoring";
+            writeLogEntry(reference, message, e);
+            LOGGER.finest(message);
             return null;
         }
     }
@@ -356,11 +466,6 @@ public class EventAdminServiceFactory implements ServiceFactory {
                 child.handlers.add(listener);
             }
         }
-    }
-
-    private void remove(EventListener listener) {
-        removeFromListeners(listener);
-        context.ungetService(listener.reference);
     }
 
     private void removeFromListeners(EventListener listener) {
@@ -443,6 +548,9 @@ public class EventAdminServiceFactory implements ServiceFactory {
         private final EventListener listener;
         private final Event event;
 
+        /** True if the event is a log event, or if a log entry caused the event. */
+        private final boolean fromLog;
+
         TimeoutRunnable(EventListener listener, Event event) {
             this(null, listener, event);
         }
@@ -454,42 +562,29 @@ public class EventAdminServiceFactory implements ServiceFactory {
             this.latch = latch;
             this.listener = listener;
             this.event = event;
+            this.fromLog = event.getTopic().startsWith(LOG_EVENT_PREFIX) || CAUSED_BY_LOG.get();
         }
 
         public void run() {
+            runWithCause(fromLog, this::deliver);
+        }
+
+        private void deliver() {
             ScheduledFuture<?> future = null;
             try {
                 future =
                         scheduledExecutor.schedule(
-                                () -> {
-                                    loggers.log(
-                                            listener.reference,
-                                            LogService.LOG_WARNING,
-                                            "Listener timeout, will be blacklisted");
-                                    LOGGER.warning(
-                                            "Listener timeout, "
-                                                    + listener.reference
-                                                    + " will be blacklisted");
-
-                                    remove(listener);
-                                },
+                                () -> runWithCause(fromLog, this::removeSlowListener),
                                 timeout,
                                 timeUnit);
 
                 listener.handleEvent(event);
             } catch (RejectedExecutionException ree) {
-                loggers.log(
-                        listener.reference,
-                        LogService.LOG_WARNING,
-                        "Unable to schedule timeout for listener call, call skipped",
-                        ree);
-                LOGGER.log(
-                        Level.WARNING,
-                        "Unable to schedule timeout for listener call, call skipped",
-                        ree);
+                String message = "Unable to schedule timeout for listener call, call skipped";
+                writeLogEntry(listener.reference, message, ree);
+                LOGGER.log(Level.WARNING, message, ree);
             } catch (Throwable t) {
-                loggers.log(
-                        listener.reference, LogService.LOG_WARNING, "Listener threw exception", t);
+                writeLogEntry(listener.reference, "Listener threw exception", t);
                 LOGGER.log(Level.WARNING, "Listener threw exception", t);
             } finally {
                 if (future != null) {
@@ -499,6 +594,19 @@ public class EventAdminServiceFactory implements ServiceFactory {
                     latch.countDown();
                 }
             }
+        }
+
+        /**
+         * Removes the listener, writes the log entries, and then releases the handler service. The
+         * log entry can cause a log event. The listener must not get that event.
+         */
+        private void removeSlowListener() {
+            removeFromListeners(listener);
+
+            writeLogEntry(listener.reference, "Listener timeout, will be blacklisted", null);
+            LOGGER.warning("Listener timeout, " + listener.reference + " will be blacklisted");
+
+            context.ungetService(listener.reference);
         }
 
         @Override

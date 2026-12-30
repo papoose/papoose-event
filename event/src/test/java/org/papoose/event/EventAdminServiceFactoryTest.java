@@ -686,14 +686,16 @@ public class EventAdminServiceFactoryTest {
         assertEquals(0, countDeliveries());
     }
 
-    /** The stop finds a tracker that is not open. */
+    /** The log tracker opens first. The stop finds a handler tracker that is not open. */
     @Test
     public void testStopAfterOverlappingStartReleasesHandler() {
         framework.addHandler("a/b", events::add);
         AtomicBoolean stopped = new AtomicBoolean();
         framework.setContextAction(
                 name -> {
-                    if (name.equals("addServiceListener") && stopped.compareAndSet(false, true)) {
+                    if (name.equals("addServiceListener")
+                            && framework.getServiceListeners().size() == 1
+                            && stopped.compareAndSet(false, true)) {
                         factory.stop();
                     }
                 });
@@ -715,7 +717,9 @@ public class EventAdminServiceFactoryTest {
         AtomicInteger gets = new AtomicInteger();
         framework.setContextAction(
                 name -> {
-                    if (name.equals("addServiceListener") && stopped.compareAndSet(false, true)) {
+                    if (name.equals("addServiceListener")
+                            && framework.getServiceListeners().size() == 1
+                            && stopped.compareAndSet(false, true)) {
                         factory.stop();
                     }
                     if (name.equals("getService") && gets.incrementAndGet() == 2) {

@@ -9,16 +9,19 @@ import org.osgi.framework.BundleListener;
 import org.osgi.framework.Constants;
 import org.osgi.framework.Filter;
 import org.osgi.framework.FrameworkListener;
+import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.Version;
 import org.osgi.service.event.EventConstants;
 import org.osgi.service.event.EventHandler;
+import org.osgi.service.log.LogService;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,15 +31,20 @@ import java.util.function.Consumer;
 
 /** Creates framework objects for tests that run without a framework. */
 class FakeFramework {
+    /** The only filter that this framework does not accept. */
+    static final String INVALID_FILTER = "(";
+
     private static final String HANDLER_FILTER =
             "(" + Constants.OBJECTCLASS + "=" + EventHandler.class.getName() + ")";
     private final Map<ServiceReference, EventHandler> handlers = new LinkedHashMap<>();
     private final Map<ServiceReference, Map<String, Object>> handlerProperties = new HashMap<>();
+    private final Map<ServiceReference, Object> logServices = new LinkedHashMap<>();
     private final List<FrameworkListener> frameworkListeners = new CopyOnWriteArrayList<>();
     private final List<BundleListener> bundleListeners = new CopyOnWriteArrayList<>();
     private final List<ServiceListener> serviceListeners = new CopyOnWriteArrayList<>();
     private final List<ServiceListener> handlerListeners = new CopyOnWriteArrayList<>();
     private volatile Consumer<String> contextAction = name -> {};
+    private volatile Consumer<ServiceReference> releaseAction = reference -> {};
     private final BundleContext context =
             proxy(
                     BundleContext.class,
@@ -69,14 +77,20 @@ class FakeFramework {
                                 handlerListeners.remove(arguments[0]);
                                 return null;
                             case "createFilter":
+                                if (INVALID_FILTER.equals(arguments[0])) {
+                                    throw new InvalidSyntaxException("Invalid", INVALID_FILTER);
+                                }
+
                                 return filter();
                             case "getService":
-                                return handlers.get(arguments[0]);
+                                return logServices.containsKey(arguments[0])
+                                        ? logServices.get(arguments[0])
+                                        : handlers.get(arguments[0]);
                             case "getServiceReferences":
-                                return EventHandler.class.getName().equals(arguments[0])
-                                        ? handlers.keySet().toArray(new ServiceReference[0])
-                                        : null;
+                                return references((String) arguments[0]);
                             case "ungetService":
+                                releaseAction.accept((ServiceReference) arguments[0]);
+
                                 return true;
                             default:
                                 return null;
@@ -128,6 +142,35 @@ class FakeFramework {
     }
 
     /**
+     * Sets the action that the bundle context runs when it releases a service.
+     *
+     * @param releaseAction the action to run, with the reference of the service as its argument
+     */
+    void setReleaseAction(Consumer<ServiceReference> releaseAction) {
+        this.releaseAction = releaseAction;
+    }
+
+    /**
+     * Adds a log service. A service tracker finds the log service only if the tracker opens after
+     * this call. The tracker keeps the log services in a hash map. The hash value of the reference
+     * is the number of the log services before this call. Thus the tracker calls the log services
+     * in the order of the {@code addLogService} calls.
+     *
+     * @param logService the log service, or an object of a different type
+     * @return the reference of the log service
+     */
+    ServiceReference addLogService(Object logService) {
+        String[] objectClass = {LogService.class.getName()};
+        Map<String, Object> properties =
+                Collections.singletonMap(Constants.OBJECTCLASS, objectClass);
+        Integer hash = logServices.size();
+        ServiceReference reference = reference(properties, hash);
+        logServices.put(reference, logService);
+
+        return reference;
+    }
+
+    /**
      * Adds an event handler service with an event filter. A service tracker finds the handler only
      * if the tracker opens after this call.
      *
@@ -168,6 +211,27 @@ class FakeFramework {
         handlerProperties.get(reference).put(EventConstants.EVENT_TOPIC, topic);
     }
 
+    /**
+     * Changes the event filter of an event handler service. This method fires no service event.
+     *
+     * @param reference the reference of the event handler service
+     * @param filter the new event filter of the handler
+     */
+    void setFilter(ServiceReference reference, String filter) {
+        handlerProperties.get(reference).put(EventConstants.EVENT_FILTER, filter);
+    }
+
+    private ServiceReference[] references(String type) {
+        if (EventHandler.class.getName().equals(type)) {
+            return handlers.keySet().toArray(new ServiceReference[0]);
+        }
+        if (LogService.class.getName().equals(type)) {
+            return logServices.keySet().toArray(new ServiceReference[0]);
+        }
+
+        return null;
+    }
+
     private Filter filter() {
         return proxy(
                 Filter.class,
@@ -185,6 +249,15 @@ class FakeFramework {
      * @return a service reference with the given properties and a service ID of 1
      */
     static ServiceReference reference(Map<String, Object> properties) {
+        return reference(properties, null);
+    }
+
+    /**
+     * Creates a service reference with a given hash value.
+     *
+     * @param hash the hash value, or {@code null} for the identity hash value
+     */
+    private static ServiceReference reference(Map<String, Object> properties, Integer hash) {
         return proxy(
                 ServiceReference.class,
                 (proxy, method, arguments) -> {
@@ -194,7 +267,7 @@ class FakeFramework {
                                     ? Long.valueOf(1)
                                     : properties.get(arguments[0]);
                         case "hashCode":
-                            return System.identityHashCode(proxy);
+                            return hash == null ? System.identityHashCode(proxy) : hash;
                         case "equals":
                             return proxy == arguments[0];
                         default:
